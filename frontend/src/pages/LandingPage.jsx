@@ -1,101 +1,148 @@
-import React from "react";
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import EcoLoopDiagram from "../components/EcoLoopDiagram";
-import { logoIcon, arrowRightIcon } from "../assets/icons";
-import "../styles/auth-landing.css";
 import Footer from "../components/Footer";
+import ThemeToggle from "../components/ThemeToggle";
+import {
+  logoIcon,
+  arrowRightIcon,
+  leafIcon,
+  checkIcon,
+  starIcon,
+} from "../assets/icons";
+import "../styles/auth-landing.css";
 
-const PROCESS_STEPS = [
+const WASTE_STREAMS = [
   {
-    number: "01",
-    title: "List Waste",
-    description: "Share your recyclable materials",
+    id: "pet",
+    title: "PET Plastic Bottles",
+    rate: "15 pts/kg",
+    description:
+      "Clean water and beverage bottles sorted for regional recycling.",
+    icon: leafIcon,
   },
   {
-    number: "02",
-    title: "Connect",
-    description: "Find collectors or buyers",
+    id: "cans",
+    title: "Aluminium Cans",
+    rate: "120 pts/kg",
+    description:
+      "Crushed or whole drink cans processed for closed-loop recovery.",
+    icon: starIcon,
   },
   {
-    number: "03",
-    title: "Track",
-    description: "Monitor collections progress",
-  },
-  {
-    number: "04",
-    title: "Earn Reward",
-    description: "Got points for recycling",
+    id: "light-alu",
+    title: "Light Aluminium",
+    rate: "200 pts/kg",
+    description:
+      "Clean household aluminium scraps weighed and verified on pickup.",
+    icon: checkIcon,
   },
 ];
 
-const LandingPage = () => (
-  <div className="landing-page">
-    {/* Top Navigation */}
-    <header className="landing-nav">
-      <div className="container landing-nav__inner">
-        <Link to="/" className="brand-logo">
-          <img src={logoIcon} alt="EcoLoop Logo" className="brand-logo__img" />
-          <span className="brand-logo__text">EcoLoop</span>
-        </Link>
+const PROCESS_STEPS = [
+  {
+    step: "01",
+    title: "List Your Recyclables",
+    description:
+      "Choose material type, enter weight, add photos, and pick a convenient time.",
+    icon: leafIcon,
+  },
+  {
+    step: "02",
+    title: "Verify & Collect",
+    description:
+      "Local collectors or drop-off hubs confirm weight and complete handoff.",
+    icon: checkIcon,
+  },
+  {
+    step: "03",
+    title: "Earn & Track Impact",
+    description:
+      "Receive points and rewards while tracking every kilogram diverted.",
+    icon: starIcon,
+  },
+];
 
-        <nav className="landing-nav__links" aria-label="Main navigation">
-          <a href="#home" className="nav-link nav-link--active">
-            Home
-          </a>
-          <a href="#about" className="nav-link">
-            About
-          </a>
-          <a href="#how-it-works" className="nav-link">
-            How it works
-          </a>
-          <a href="#benefits" className="nav-link">
-            Benefits
-          </a>
-        </nav>
+const LandingPage = () => {
+  const [menuOpen, setMenuOpen] = useState(false);
 
-        <div className="landing-nav__actions">
-          <Link to="/auth?mode=login" className="btn btn--dark-pill">
-            Login
-          </Link>
-          <Link to="/auth?mode=signup" className="btn btn--green-pill">
-            <span>Get Started</span>
+  return (
+    <div className="landing-page" id="home">
+      <header className="landing-nav">
+        <div className="container landing-nav__inner">
+          <Link
+            to="/"
+            className="brand-logo"
+            onClick={() => setMenuOpen(false)}
+          >
             <img
-              src={arrowRightIcon}
-              alt=""
-              aria-hidden="true"
-              className="btn__arrow-icon"
+              src={logoIcon}
+              alt="EcoLoop Logo"
+              className="brand-logo__img"
             />
+            <span className="brand-logo__text">EcoLoop</span>
           </Link>
-        </div>
-      </div>
-    </header>
 
-    <main>
-      {/* Hero Two-Column Section */}
-      <section id="home" className="hero-section">
-        <div className="container hero-section__grid">
-          {/* Left Column */}
-          <div className="hero-content">
-            <div className="eyebrow-pill">
-              <span className="eyebrow-pill__dot" />
-              <span>THE RECYCLING LOOP</span>
-            </div>
+          <button
+            type="button"
+            className="landing-nav__burger"
+            aria-label="Toggle navigation menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            <span />
+            <span />
+            <span />
+          </button>
 
-            <h1 className="hero-content__title">
-              Recycle Today,
-              <br />
-              Greener Tomorrow
-            </h1>
+          <nav
+            className={`landing-nav__links ${
+              menuOpen ? "landing-nav__links--open" : ""
+            }`}
+            aria-label="Primary navigation"
+          >
+            <a
+              href="#home"
+              className="nav-link nav-link--active"
+              onClick={() => setMenuOpen(false)}
+            >
+              Home
+            </a>
+            <a
+              href="#about"
+              className="nav-link"
+              onClick={() => setMenuOpen(false)}
+            >
+              About
+            </a>
+            <a
+              href="#how-it-works"
+              className="nav-link"
+              onClick={() => setMenuOpen(false)}
+            >
+              How it works
+            </a>
+            <a
+              href="#benefits"
+              className="nav-link"
+              onClick={() => setMenuOpen(false)}
+            >
+              Benefits
+            </a>
 
-            <p className="hero-content__subtitle">
-              Connect with individuals and businesses for recyclable waste. Find
-              collectors, listings and earn rewards.
-            </p>
-
-            <div className="hero-content__cta">
+            <div className="landing-nav__actions">
+              <ThemeToggle />
+              <Link
+                to="/auth?mode=login"
+                className="btn btn--dark-pill nav-login-pill"
+                onClick={() => setMenuOpen(false)}
+              >
+                Login
+              </Link>
               <Link
                 to="/auth?mode=signup"
-                className="btn btn--green-pill btn--lg"
+                className="btn btn--green-pill nav-signup-pill"
+                onClick={() => setMenuOpen(false)}
               >
                 <span>Get Started</span>
                 <img
@@ -105,54 +152,132 @@ const LandingPage = () => (
                   className="btn__arrow-icon"
                 />
               </Link>
-              <a href="#how-it-works" className="btn btn--dark-pill btn--lg">
-                Learn More
+            </div>
+          </nav>
+        </div>
+      </header>
+
+      <section className="hero-section">
+        <div className="container hero-grid">
+          <div className="hero-copy">
+            <div className="eyebrow-pill">
+              <span className="eyebrow-pill__dot" />
+              <span>THE RECYCLING LOOP</span>
+            </div>
+
+            <h1 className="hero-title">
+              Recycle Today,
+              <br />
+              Greener Tomorrow
+            </h1>
+
+            <p className="hero-subtitle">
+              Connect with individuals and businesses for recyclable waste. Find
+              collectors, listings and earn rewards.
+            </p>
+
+            <div className="hero-cta-row">
+              <Link
+                to="/auth?mode=signup"
+                className="btn btn--green-pill btn--lg hero-btn-primary"
+              >
+                <span>Get Started</span>
+                <img
+                  src={arrowRightIcon}
+                  alt=""
+                  aria-hidden="true"
+                  className="btn__arrow-icon"
+                />
+              </Link>
+
+              <a
+                href="#how-it-works"
+                className="btn btn--dark-pill btn--lg hero-btn-secondary"
+              >
+                <span>Learn More</span>
               </a>
             </div>
           </div>
 
-          {/* Right Column: Existing EcoLoopDiagram Component */}
           <div className="hero-visual">
             <EcoLoopDiagram />
           </div>
         </div>
       </section>
 
-      {/* How EcoLoop Works Section */}
-      <section id="how-it-works" className="process-section">
+      <section
+        id="about"
+        className="materials-section"
+        aria-label="Accepted materials"
+      >
         <div className="container">
-          <div className="process-divider">
-            <span className="process-divider__accent" />
+          <div className="section-heading">
+            <span className="section-heading__kicker">ACCEPTED STREAMS</span>
+            <h2 className="section-heading__title">
+              Materials that keep moving
+            </h2>
           </div>
 
-          <span className="process-section__kicker">THE PROCESS</span>
-          <h2 className="process-section__title">How EcoLoop Works</h2>
-
-          <div className="process-grid">
-            {PROCESS_STEPS.map((step, index) => (
-              <React.Fragment key={step.number}>
-                <article className="process-card">
-                  <span className="process-card__badge">{step.number}</span>
-                  <h3 className="process-card__title">{step.title}</h3>
-                  <p className="process-card__desc">{step.description}</p>
-                </article>
-
-                {index < PROCESS_STEPS.length - 1 && (
-                  <img
-                    src={arrowRightIcon}
-                    alt=""
-                    aria-hidden="true"
-                    className="process-connector-icon"
-                  />
-                )}
-              </React.Fragment>
+          <div className="materials-grid">
+            {WASTE_STREAMS.map((item) => (
+              <article key={item.id} className="material-card">
+                <div className="material-card__top">
+                  <div className="material-card__icon-wrap">
+                    <img
+                      src={item.icon}
+                      alt=""
+                      aria-hidden="true"
+                      className="material-card__icon"
+                    />
+                  </div>
+                  <span className="material-card__rate">{item.rate}</span>
+                </div>
+                <h3 className="material-card__title">{item.title}</h3>
+                <p className="material-card__desc">{item.description}</p>
+              </article>
             ))}
           </div>
         </div>
       </section>
-    </main>
-    <Footer />
-  </div>
-);
+
+      <section
+        id="how-it-works"
+        className="process-section"
+        aria-label="How EcoLoop works"
+      >
+        <div className="container">
+          <div className="section-heading">
+            <span className="section-heading__kicker">HOW IT WORKS</span>
+            <h2 className="section-heading__title">Three simple steps</h2>
+          </div>
+
+          <div className="process-grid">
+            {PROCESS_STEPS.map((item) => (
+              <article key={item.step} className="process-card">
+                <div className="process-card__head">
+                  <span className="process-card__step">{item.step}</span>
+                  <div className="process-card__icon-box">
+                    <img
+                      src={item.icon}
+                      alt=""
+                      aria-hidden="true"
+                      className="process-card__icon"
+                    />
+                  </div>
+                </div>
+                <h3 className="process-card__title">{item.title}</h3>
+                <p className="process-card__desc">{item.description}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <div id="benefits">
+        <Footer />
+      </div>
+    </div>
+  );
+};
 
 export default LandingPage;

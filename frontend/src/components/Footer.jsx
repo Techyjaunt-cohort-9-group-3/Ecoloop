@@ -58,13 +58,13 @@ const Footer = () => {
                   <a href="#how-it-works">How It Works</a>
                 </li>
                 <li>
-                  <Link to="/select-role">For Suppliers</Link>
+                  <Link to="/auth?mode=signup">For Suppliers</Link>
                 </li>
                 <li>
-                  <Link to="/select-role">For Collectors</Link>
+                  <Link to="/auth?mode=signup">For Collectors</Link>
                 </li>
                 <li>
-                  <Link to="/select-role">For Recyclers</Link>
+                  <Link to="/auth?mode=signup">For Recyclers</Link>
                 </li>
               </ul>
             </div>

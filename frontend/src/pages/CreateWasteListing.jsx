@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import ThemeToggle from "../components/ThemeToggle";
 import {
   logoIcon,
   addIcon,
@@ -70,6 +71,8 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
         </div>
 
         <div className="supplier-header__actions">
+          <ThemeToggle />
+
           <button
             type="button"
             className="supplier-icon-btn"

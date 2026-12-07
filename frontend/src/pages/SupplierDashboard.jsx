@@ -2,7 +2,9 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import EcoLoopDiagram from "../components/EcoLoopDiagram";
 import SupplierSidebar from "../components/SupplierSidebar";
+import ThemeToggle from "../components/ThemeToggle";
 import CreateWasteListing from "./CreateWasteListing";
+import MyListing from "./MyListing";
 import {
   logoIcon,
   leafIcon,
@@ -49,6 +51,155 @@ const SupplierDashboard = () => {
     navigate("/auth?mode=login");
   };
 
+  const renderContent = () => {
+    if (activeTab === "create-listing") {
+      return (
+        <CreateWasteListing
+          onBackToDashboard={() => setActiveTab("dashboard")}
+        />
+      );
+    }
+
+    if (activeTab === "my-listing") {
+      return <MyListing />;
+    }
+
+    return (
+      <div className="supplier-content">
+        {/* Top Utility Bar: SUPPLIER WORKSPACE at top-left, ThemeToggle + Bell + Profile at top-right */}
+        <div className="supplier-topbar">
+          <div className="supplier-topbar__left">
+            <div className="supplier-mobile-brand">
+              <img
+                src={logoIcon}
+                alt="EcoLoop Logo"
+                className="brand-logo__img"
+              />
+              <span className="supplier-brand__name">EcoLoop</span>
+            </div>
+
+            <div className="eyebrow-pill supplier-pill">
+              <span className="eyebrow-pill__dot" />
+              <span>SUPPLIER WORKSPACE</span>
+            </div>
+          </div>
+
+          <div className="supplier-header__actions">
+            <ThemeToggle />
+
+            <button
+              type="button"
+              className="supplier-icon-btn"
+              aria-label="Notifications"
+            >
+              <MonochromeBellIcon />
+            </button>
+
+            <button
+              type="button"
+              className="supplier-profile-pill"
+              aria-label="Profile menu"
+            >
+              <img
+                src={profileAvatarIcon}
+                alt="Adebola avatar"
+                className="supplier-profile-pill__avatar"
+              />
+              <img
+                src={chevIcon}
+                alt=""
+                aria-hidden="true"
+                className="supplier-profile-pill__chev"
+              />
+            </button>
+          </div>
+        </div>
+
+        {/* Welcome Heading directly underneath SUPPLIER WORKSPACE */}
+        <header className="supplier-welcome">
+          <h1 className="supplier-header__title">
+            <span>Welcome back, Adebola!</span>
+            <img
+              src={wavingHandIcon}
+              alt=""
+              aria-hidden="true"
+              className="supplier-header__wave"
+            />
+          </h1>
+
+          <p className="supplier-header__subtitle">
+            Let&apos;s keep the recycling cycle going.
+          </p>
+        </header>
+
+        <div className="process-divider">
+          <span className="process-divider__accent" />
+        </div>
+
+        {/* Overview Cards */}
+        <section className="supplier-overview" aria-label="Overview metrics">
+          <h2 className="supplier-section-title">Overview</h2>
+
+          <div className="supplier-stats-grid">
+            {OVERVIEW_STATS.map((stat) => (
+              <article key={stat.id} className="stat-card">
+                <div className="stat-card__icon-box">
+                  <img
+                    src={stat.icon}
+                    alt=""
+                    aria-hidden="true"
+                    className="stat-card__icon"
+                  />
+                </div>
+                <p className="stat-card__value">{stat.value}</p>
+                <p className="stat-card__label">{stat.label}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* Dark CTA Banner + EcoLoopDiagram */}
+        <section
+          className="supplier-cta-banner"
+          aria-label="Create waste listing callout"
+        >
+          <div className="supplier-cta-banner__copy">
+            <div className="eyebrow-pill eyebrow-pill--dark supplier-pill--compact">
+              <span className="eyebrow-pill__dot" />
+              <span>YOUR NEXT STEP</span>
+            </div>
+
+            <h2 className="supplier-cta-banner__title">
+              Make a bigger impact!
+            </h2>
+
+            <p className="supplier-cta-banner__desc">
+              Create a new waste listing today.
+            </p>
+
+            <button
+              type="button"
+              className="btn btn--green-pill btn--lg"
+              onClick={() => setActiveTab("create-listing")}
+            >
+              <span>Create Listing</span>
+              <img
+                src={arrowRightIcon}
+                alt=""
+                aria-hidden="true"
+                className="btn__arrow-icon"
+              />
+            </button>
+          </div>
+
+          <div className="supplier-cta-banner__diagram">
+            <EcoLoopDiagram />
+          </div>
+        </section>
+      </div>
+    );
+  };
+
   return (
     <div className="supplier-layout">
       <SupplierSidebar
@@ -57,147 +208,7 @@ const SupplierDashboard = () => {
         onLogout={handleLogout}
       />
 
-      <main className="supplier-main">
-        {activeTab === "create-listing" ? (
-          <CreateWasteListing
-            onBackToDashboard={() => setActiveTab("dashboard")}
-          />
-        ) : (
-          <div className="supplier-content">
-            {/* Top Utility Bar: SUPPLIER WORKSPACE at top-left, Bell & Profile at top-right */}
-            <div className="supplier-topbar">
-              <div className="supplier-topbar__left">
-                <div className="supplier-mobile-brand">
-                  <img
-                    src={logoIcon}
-                    alt="EcoLoop Logo"
-                    className="brand-logo__img"
-                  />
-                  <span className="supplier-brand__name">EcoLoop</span>
-                </div>
-
-                <div className="eyebrow-pill supplier-pill">
-                  <span className="eyebrow-pill__dot" />
-                  <span>SUPPLIER WORKSPACE</span>
-                </div>
-              </div>
-
-              <div className="supplier-header__actions">
-                <button
-                  type="button"
-                  className="supplier-icon-btn"
-                  aria-label="Notifications"
-                >
-                  <MonochromeBellIcon />
-                </button>
-
-                <button
-                  type="button"
-                  className="supplier-profile-pill"
-                  aria-label="Profile menu"
-                >
-                  <img
-                    src={profileAvatarIcon}
-                    alt="Adebola avatar"
-                    className="supplier-profile-pill__avatar"
-                  />
-                  <img
-                    src={chevIcon}
-                    alt=""
-                    aria-hidden="true"
-                    className="supplier-profile-pill__chev"
-                  />
-                </button>
-              </div>
-            </div>
-
-            {/* Welcome Heading directly underneath SUPPLIER WORKSPACE */}
-            <header className="supplier-welcome">
-              <h1 className="supplier-header__title">
-                <span>Welcome back, Adebola!</span>
-                <img
-                  src={wavingHandIcon}
-                  alt=""
-                  aria-hidden="true"
-                  className="supplier-header__wave"
-                />
-              </h1>
-
-              <p className="supplier-header__subtitle">
-                Let&apos;s keep the recycling cycle going.
-              </p>
-            </header>
-
-            <div className="process-divider">
-              <span className="process-divider__accent" />
-            </div>
-
-            {/* Overview Cards */}
-            <section
-              className="supplier-overview"
-              aria-label="Overview metrics"
-            >
-              <h2 className="supplier-section-title">Overview</h2>
-
-              <div className="supplier-stats-grid">
-                {OVERVIEW_STATS.map((stat) => (
-                  <article key={stat.id} className="stat-card">
-                    <div className="stat-card__icon-box">
-                      <img
-                        src={stat.icon}
-                        alt=""
-                        aria-hidden="true"
-                        className="stat-card__icon"
-                      />
-                    </div>
-                    <p className="stat-card__value">{stat.value}</p>
-                    <p className="stat-card__label">{stat.label}</p>
-                  </article>
-                ))}
-              </div>
-            </section>
-
-            {/* Dark CTA Banner + EcoLoopDiagram */}
-            <section
-              className="supplier-cta-banner"
-              aria-label="Create waste listing callout"
-            >
-              <div className="supplier-cta-banner__copy">
-                <div className="eyebrow-pill eyebrow-pill--dark supplier-pill--compact">
-                  <span className="eyebrow-pill__dot" />
-                  <span>YOUR NEXT STEP</span>
-                </div>
-
-                <h2 className="supplier-cta-banner__title">
-                  Make a bigger impact!
-                </h2>
-
-                <p className="supplier-cta-banner__desc">
-                  Create a new waste listing today.
-                </p>
-
-                <button
-                  type="button"
-                  className="btn btn--green-pill btn--lg"
-                  onClick={() => setActiveTab("create-listing")}
-                >
-                  <span>Create Listing</span>
-                  <img
-                    src={arrowRightIcon}
-                    alt=""
-                    aria-hidden="true"
-                    className="btn__arrow-icon"
-                  />
-                </button>
-              </div>
-
-              <div className="supplier-cta-banner__diagram">
-                <EcoLoopDiagram />
-              </div>
-            </section>
-          </div>
-        )}
-      </main>
+      <main className="supplier-main">{renderContent()}</main>
     </div>
   );
 };

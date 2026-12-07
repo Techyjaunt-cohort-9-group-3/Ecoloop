@@ -36,3 +36,25 @@ svg {
   display: block;
   max-width: 100%;
 }
+/* Reusable Circular Theme Toggle Button */
+.theme-toggle-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--border-card);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.theme-toggle-btn:hover {
+  border-color: var(--green-primary);
+  color: var(--green-primary);
+}
