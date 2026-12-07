@@ -7,6 +7,7 @@ import {
   arrowRightIcon,
 } from "../assets/icons";
 import "../styles/auth-landing.css";
+import LoopWatermarkBg from "../components/LoopWatermarkBg";
 
 const ROLE_OPTIONS = [
   {
@@ -52,6 +53,7 @@ const RoleSelectPage = () => {
 
   return (
     <div className="role-page">
+      <LoopWatermarkBg />
       <div className="container role-page__inner">
         <h1 className="role-page__title">Choose Your Role</h1>
 
