@@ -1,11 +1,21 @@
-import express from "express";
+import "dotenv/config";
+import { connectDB } from "./src/config/db.js";
+import { createApp } from "./src/createApp.js";
 
-const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+const app = createApp();
 
-app.get("/", (req, res) => {
-    res.send("Hello World");
+async function startServer() {
+  await connectDB();
+
+  app.listen(PORT, () => {
+    console.log(`EcoLoop backend running on port ${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error("Failed to start EcoLoop backend:", err.message);
+  process.exit(1);
 });
 
-app.listen(3000, () => {
-    console.log("Server is currently running on port 3000");
-});
+export default app;
