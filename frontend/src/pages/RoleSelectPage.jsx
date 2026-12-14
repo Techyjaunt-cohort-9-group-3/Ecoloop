@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   supplierLeafIcon,
   collectorTruckIcon,
-  recyclerIcon,
   arrowRightIcon,
 } from "../assets/icons";
 import "../styles/auth-landing.css";
@@ -18,18 +17,11 @@ const ROLE_OPTIONS = [
     route: "/supplier/dashboard",
   },
   {
-    id: "collector",
-    title: "Collector",
+    id: "collector_recycler",
+    title: "Collector / Recycler",
     description: "Find and collect recyclable materials",
     icon: collectorTruckIcon,
     route: "/collector/dashboard",
-  },
-  {
-    id: "recycler",
-    title: "Recycler",
-    description: "Access verified materials for processing",
-    icon: recyclerIcon,
-    route: "/recycler/dashboard",
   },
 ];
 
@@ -54,6 +46,7 @@ const RoleSelectPage = () => {
   return (
     <div className="role-page">
       <LoopWatermarkBg />
+
       <div className="container role-page__inner">
         <h1 className="role-page__title">Choose Your Role</h1>
 

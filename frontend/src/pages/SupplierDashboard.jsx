@@ -5,6 +5,7 @@ import SupplierSidebar from "../components/SupplierSidebar";
 import ThemeToggle from "../components/ThemeToggle";
 import CreateWasteListing from "./CreateWasteListing";
 import MyListing from "./MyListing";
+import CollectionTracking from "./CollectionTracking";
 import {
   logoIcon,
   leafIcon,
@@ -62,6 +63,10 @@ const SupplierDashboard = () => {
 
     if (activeTab === "my-listing") {
       return <MyListing />;
+    }
+
+    if (activeTab === "collection-requests") {
+      return <CollectionTracking onBack={() => setActiveTab("dashboard")} />;
     }
 
     return (

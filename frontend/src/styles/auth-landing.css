@@ -743,11 +743,12 @@
 
 .role-grid {
   width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 28px;
 }
-
 .role-card {
   background-color: var(--bg-surface);
   border: 1.5px solid transparent;

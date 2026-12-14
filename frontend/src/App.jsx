@@ -4,6 +4,7 @@ import LandingPage from "./pages/LandingPage";
 import AuthPage from "./pages/AuthPage";
 import RoleSelectPage from "./pages/RoleSelectPage";
 import SupplierDashboard from "./pages/SupplierDashboard";
+import CollectorDashboard from "./pages/CollectorDashboard";
 
 const App = () => {
   return (
@@ -15,14 +16,7 @@ const App = () => {
 
         {/* Phase 2 Dashboard Placeholders */}
         <Route path="/supplier/dashboard" element={<SupplierDashboard />} />
-        <Route
-          path="/collector/dashboard"
-          element={<div>Collector Dashboard (Coming Soon)</div>}
-        />
-        <Route
-          path="/recycler/dashboard"
-          element={<div>Recycler Dashboard (Coming Soon)</div>}
-        />
+        <Route path="/collector/dashboard" element={<CollectorDashboard />} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

@@ -10,7 +10,7 @@ import {
   logoutIcon,
 } from "../assets/icons";
 
-const NAV_ITEMS = [
+export const DEFAULT_SIDEBAR_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: dashboardIcon },
   { id: "create-listing", label: "Create listing", icon: createIcon },
   { id: "my-listing", label: "My listing", icon: listIcon },
@@ -18,9 +18,14 @@ const NAV_ITEMS = [
   { id: "rewards", label: "Rewards", icon: starIcon },
 ];
 
-const SupplierSidebar = ({ activeTab, onSelectTab, onLogout }) => {
+const SupplierSidebar = ({
+  activeTab,
+  onSelectTab,
+  onLogout,
+  navItems = DEFAULT_SIDEBAR_ITEMS,
+}) => {
   return (
-    <aside className="supplier-sidebar" aria-label="Supplier navigation">
+    <aside className="supplier-sidebar" aria-label="Workspace navigation">
       <div className="supplier-sidebar__top">
         <div className="supplier-brand">
           <img src={logoIcon} alt="EcoLoop Logo" className="brand-logo__img" />
@@ -33,7 +38,7 @@ const SupplierSidebar = ({ activeTab, onSelectTab, onLogout }) => {
         <span className="supplier-sidebar__section-label">WORKSPACE</span>
 
         <nav className="supplier-nav">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
               <button
