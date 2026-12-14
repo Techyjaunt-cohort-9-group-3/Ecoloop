@@ -21,10 +21,23 @@ const userSchema = new mongoose.Schema(
     },
     password: {
       type: String,
-      required: [true, "Password is required"],
+      required: [
+        function () {
+          return !this.googleId;
+        },
+        "Password is required",
+      ],
       minlength: [6, "Password must be at least 6 characters"],
       select: false,
     },
+    googleId: { type: String, unique: true, sparse: true },
+    authProviders: {
+      type: [String],
+      enum: ["local", "google"],
+      default: ["local"],
+    },
+    resetPasswordToken: { type: String, select: false, default: null },
+    resetPasswordExpires: { type: Date, select: false, default: null },
     role: {
       type: String,
       enum: USER_ROLES,
@@ -72,7 +85,9 @@ userSchema.pre("save", async function hashPassword() {
 });
 
 userSchema.methods.comparePassword = async function comparePassword(candidate) {
+  if (!this.password) return false;
   return bcrypt.compare(candidate, this.password);
 };
+
 
 export const User = mongoose.model("User", userSchema);

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { AppError } from "./AppError.js";
 
@@ -14,8 +15,8 @@ function getJwtSecret() {
  */
 export function signToken(userId, rememberMe = false) {
   const expiresIn = rememberMe
-    ? process.env.JWT_REMEMBER_EXPIRES_IN || "30d"
-    : process.env.JWT_EXPIRES_IN || "7d";
+    ? process.env.JWT_REMEMBER_EXPIRES_IN || "7d"
+    : process.env.JWT_EXPIRES_IN || "1h";
 
   return jwt.sign({ id: userId }, getJwtSecret(), { expiresIn });
 }
@@ -28,6 +29,31 @@ export function verifyToken(token) {
 }
 
 /**
+ * Sign a short-lived CSRF state token for OAuth redirects.
+ */
+export function signOAuthState(provider) {
+  return jwt.sign(
+    { provider, nonce: crypto.randomBytes(16).toString("hex") },
+    getJwtSecret(),
+    { expiresIn: "10m" },
+  );
+}
+
+/**
+ * Verify an OAuth CSRF state token and ensure it matches the expected provider.
+ */
+export function verifyOAuthState(state, expectedProvider) {
+  if (!state) {
+    throw new AppError("Missing OAuth state parameter.", 400);
+  }
+  const decoded = jwt.verify(state, getJwtSecret());
+  if (decoded.provider !== expectedProvider) {
+    throw new AppError("Invalid OAuth state parameter.", 400);
+  }
+  return decoded;
+}
+
+/**
  * Return public-safe user fields for API responses.
  */
 export function sanitizeUser(user) {
@@ -36,6 +62,7 @@ export function sanitizeUser(user) {
     fullName: user.fullName,
     email: user.email,
     role: user.role,
+    authProviders: user.authProviders,
     phone: user.phone,
     location: user.location,
     pointsBalance: user.pointsBalance,

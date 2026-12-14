@@ -59,9 +59,18 @@ Update `.env` with valid values before starting the server.
 | `NODE_ENV` | No | Runtime mode. Use `development` or `production`. |
 | `MONGO_URI` | Yes | MongoDB connection string. |
 | `JWT_SECRET` | Yes | Secret used to sign and verify JWTs. |
-| `JWT_EXPIRES_IN` | No | Standard JWT lifetime. Defaults to `7d`. |
-| `JWT_REMEMBER_EXPIRES_IN` | No | Remember-me JWT lifetime. Defaults to `30d`. |
+| `JWT_EXPIRES_IN` | No | Standard JWT lifetime. Defaults to `1h`. |
+| `JWT_REMEMBER_EXPIRES_IN` | No | Remember-me JWT lifetime. Defaults to `7d`. |
 | `CLIENT_URL` | No | Allowed frontend origin(s), separated by commas. Defaults to `http://localhost:5173`. |
+| `BACKEND_URL` | No | Public backend URL used to build the Google OAuth callback. Defaults to `http://localhost:3000`. |
+| `GOOGLE_CLIENT_ID` | For Google OAuth | Google OAuth web application client ID. |
+| `GOOGLE_CLIENT_SECRET` | For redirect OAuth | Google OAuth web application client secret. Not needed for Google ID-token verification. |
+| `GOOGLE_REDIRECT_URI` | No | Full Google OAuth callback URL. Defaults to `<BACKEND_URL>/api/v1/auth/oauth/google/callback`. |
+| `SMTP_HOST` | For password reset | SMTP server hostname. |
+| `SMTP_PORT` | No | SMTP port. Defaults to `587`; port `465` enables TLS. |
+| `SMTP_USER` | For password reset | SMTP login username. |
+| `SMTP_PASS` | For password reset | SMTP login password. |
+| `EMAIL_FROM` | No | Sender address for password reset emails. Defaults to `SMTP_USER`. |
 | `CLOUDINARY_CLOUD_NAME` | For uploads | Cloudinary cloud name. |
 | `CLOUDINARY_API_KEY` | For uploads | Cloudinary API key. |
 | `CLOUDINARY_API_SECRET` | For uploads | Cloudinary API secret. |
@@ -73,9 +82,18 @@ PORT=3000
 NODE_ENV=development
 MONGO_URI=mongodb://127.0.0.1:27017/ecoloop
 JWT_SECRET=replace_with_a_strong_random_secret
-JWT_EXPIRES_IN=7d
-JWT_REMEMBER_EXPIRES_IN=30d
+JWT_EXPIRES_IN=1h
+JWT_REMEMBER_EXPIRES_IN=7d
 CLIENT_URL=http://localhost:5173
+BACKEND_URL=http://localhost:3000
+GOOGLE_CLIENT_ID=your_google_client_id
+GOOGLE_CLIENT_SECRET=your_google_client_secret
+GOOGLE_REDIRECT_URI=http://localhost:3000/api/v1/auth/oauth/google/callback
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=your_smtp_username
+SMTP_PASS=your_smtp_password
+EMAIL_FROM=no-reply@example.com
 CLOUDINARY_CLOUD_NAME=your_cloud_name
 CLOUDINARY_API_KEY=your_api_key
 CLOUDINARY_API_SECRET=your_api_secret
@@ -115,7 +133,7 @@ All feature routes use the `/api/v1` prefix.
 
 | Route group | Description |
 |---|---|
-| `/api/v1/auth` | Registration, login, logout, current user, role selection, and profile updates |
+| `/api/v1/auth` | Registration, login, Google OAuth, password reset, logout, current user, role selection, and profile updates |
 | `/api/v1/listings` | Waste listing creation, listing search, supplier listings, updates, and deletion |
 | `/api/v1/collections` | Collection acceptance and collection lifecycle transitions |
 | `/api/v1/dashboard` | Supplier, collector, and recycler dashboard summaries |
@@ -131,7 +149,20 @@ Protected endpoints require a bearer token:
 Authorization: Bearer <jwt>
 ```
 
-JWTs are issued by registration and login. The token payload contains the user ID.
+JWTs are issued by registration, login, and Google OAuth. The token payload contains the user ID.
+
+Google OAuth supports both server-side redirect and client SDK ID-token flows:
+
+- `GET /api/v1/auth/oauth/google` redirects to Google.
+- `GET /api/v1/auth/oauth/google/callback` completes the redirect flow.
+- `POST /api/v1/auth/oauth/google` verifies a Google `idToken` or `credential` from a client SDK.
+
+Password reset endpoints:
+
+- `POST /api/v1/auth/forgot-password` with `{ "email": "user@example.com" }` sends a one-time reset link when the account exists.
+- `POST /api/v1/auth/reset-password` with `{ "token": "<reset-token>", "password": "<new-password>" }` resets the password.
+
+Reset links expire after 15 minutes. Forgot-password responses are intentionally generic to avoid disclosing whether an account exists.
 
 ### Public Roles
 
