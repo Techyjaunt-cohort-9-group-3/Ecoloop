@@ -8,6 +8,7 @@ import ThemeToggle from "../components/ThemeToggle";
 import AvailableListings from "./AvailableListings";
 import CreateWasteListing from "./CreateWasteListing";
 import CollectionTracking from "./CollectionTracking";
+import Rewards from "./Rewards"; 
 import {
   logoIcon,
   leafIcon,
@@ -81,6 +82,15 @@ const CollectorDashboard = () => {
       return (
         <CreateWasteListing
           onBackToDashboard={() => setActiveTab("dashboard")}
+        />
+      );
+    }
+
+    if (activeTab === "rewards") {
+      return (
+        <Rewards
+          points={1200}
+          onBack={() => setActiveTab("dashboard")}
         />
       );
     }

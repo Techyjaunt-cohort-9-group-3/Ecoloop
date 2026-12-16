@@ -6,6 +6,7 @@ import ThemeToggle from "../components/ThemeToggle";
 import CreateWasteListing from "./CreateWasteListing";
 import MyListing from "./MyListing";
 import CollectionTracking from "./CollectionTracking";
+import Rewards from "./Rewards";
 import {
   logoIcon,
   leafIcon,
@@ -67,6 +68,14 @@ const SupplierDashboard = () => {
 
     if (activeTab === "collection-requests") {
       return <CollectionTracking onBack={() => setActiveTab("dashboard")} />;
+    }
+    if (activeTab === "rewards") {
+      return (
+        <Rewards
+          points={850}
+          onBack={() => setActiveTab("dashboard")}
+        />
+      );
     }
 
     return (
