@@ -14,7 +14,7 @@ const App = () => {
         <Route path="/auth" element={<AuthPage />} />
         <Route path="/select-role" element={<RoleSelectPage />} />
 
-        {/* Phase 2 Dashboard Placeholders */}
+        {/* Role Dashboards */}
         <Route path="/supplier/dashboard" element={<SupplierDashboard />} />
         <Route path="/collector/dashboard" element={<CollectorDashboard />} />
 

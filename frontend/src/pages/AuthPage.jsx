@@ -1,12 +1,20 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import EcoLoopDiagram from "../components/EcoLoopDiagram";
+import { useAuth } from "../context/AuthContext";
 import { logoIcon, googleIcon, appleIcon, facebookIcon } from "../assets/icons";
 import "../styles/auth-landing.css";
+
+const getRoleDashboardPath = (role) => {
+  if (role === "collector") return "/collector/dashboard";
+  if (role === "supplier") return "/supplier/dashboard";
+  return "/select-role";
+};
 
 const AuthPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { login, register } = useAuth();
 
   const initialMode =
     searchParams.get("mode") === "signup" ? "signup" : "login";
@@ -17,28 +25,58 @@ const AuthPage = () => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [infoMsg, setInfoMsg] = useState("");
 
   useEffect(() => {
     const queryMode =
       searchParams.get("mode") === "signup" ? "signup" : "login";
     setMode(queryMode);
+    setErrorMsg("");
+    setInfoMsg("");
   }, [searchParams]);
 
   const switchMode = (nextMode) => {
     setMode(nextMode);
+    setErrorMsg("");
+    setInfoMsg("");
     setSearchParams({ mode: nextMode });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    // Placeholder flow until auth API / AuthContext wiring is connected
-    navigate("/select-role", {
-      state: { email, fullName: mode === "signup" ? fullName : undefined },
-    });
+    setErrorMsg("");
+    setInfoMsg("");
+    setSubmitting(true);
+
+    try {
+      const response =
+        mode === "login"
+          ? await login({ email: email.trim(), password, rememberMe })
+          : await register({
+              fullName: fullName.trim(),
+              email: email.trim(),
+              password,
+              rememberMe,
+            });
+
+      const resolvedUser = response?.user || response?.data?.user;
+      navigate(getRoleDashboardPath(resolvedUser?.role), { replace: true });
+    } catch (err) {
+      setErrorMsg(
+        err?.message ||
+          (mode === "login"
+            ? "Could not log in. Check your details and try again."
+            : "Could not create account. Please try again."),
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleSocialAuth = (provider) => {
-    navigate("/select-role", { state: { provider } });
+  const handleUnavailableFeature = (label) => {
+    setInfoMsg(`${label} is not available yet on the backend.`);
   };
 
   return (
@@ -84,6 +122,7 @@ const AuthPage = () => {
               aria-selected={mode === "login"}
               className={`auth-tab ${mode === "login" ? "auth-tab--active" : ""}`}
               onClick={() => switchMode("login")}
+              disabled={submitting}
             >
               {mode === "login" && <span className="auth-tab__dot" />}
               <span>Login</span>
@@ -95,11 +134,24 @@ const AuthPage = () => {
               aria-selected={mode === "signup"}
               className={`auth-tab ${mode === "signup" ? "auth-tab--active" : ""}`}
               onClick={() => switchMode("signup")}
+              disabled={submitting}
             >
               {mode === "signup" && <span className="auth-tab__dot" />}
               <span>Sign Up</span>
             </button>
           </div>
+
+          {errorMsg && (
+            <p className="auth-error" role="alert">
+              {errorMsg}
+            </p>
+          )}
+
+          {infoMsg && (
+            <p className="auth-info" role="status">
+              {infoMsg}
+            </p>
+          )}
 
           <form className="auth-form" onSubmit={handleSubmit}>
             {mode === "signup" && (
@@ -114,6 +166,7 @@ const AuthPage = () => {
                   placeholder="Enter your full name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
+                  disabled={submitting}
                   required
                 />
               </div>
@@ -130,6 +183,7 @@ const AuthPage = () => {
                 placeholder="you@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                disabled={submitting}
                 required
               />
             </div>
@@ -146,12 +200,14 @@ const AuthPage = () => {
                   placeholder="Enter your password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  disabled={submitting}
                   required
                 />
                 <button
                   type="button"
                   className="auth-password-toggle"
                   onClick={() => setShowPassword((prev) => !prev)}
+                  disabled={submitting}
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
                   {showPassword ? "Hide" : "Show"}
@@ -166,17 +222,33 @@ const AuthPage = () => {
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
+                    disabled={submitting}
                   />
                   <span>Remember me</span>
                 </label>
-                <a href="#forgot-password" className="auth-link">
+                <button
+                  type="button"
+                  className="auth-link auth-inline-btn"
+                  onClick={() => handleUnavailableFeature("Password reset")}
+                  disabled={submitting}
+                >
                   Forgot Password?
-                </a>
+                </button>
               </div>
             )}
 
-            <button type="submit" className="auth-submit-btn">
-              {mode === "login" ? "Login" : "Sign Up"}
+            <button
+              type="submit"
+              className="auth-submit-btn"
+              disabled={submitting}
+            >
+              {submitting
+                ? mode === "login"
+                  ? "Logging in..."
+                  : "Creating account..."
+                : mode === "login"
+                  ? "Login"
+                  : "Sign Up"}
             </button>
           </form>
 
@@ -188,7 +260,8 @@ const AuthPage = () => {
             <button
               type="button"
               className="auth-social-btn"
-              onClick={() => handleSocialAuth("google")}
+              onClick={() => handleUnavailableFeature("Google sign-in")}
+              disabled={submitting}
             >
               <img src={googleIcon} alt="" aria-hidden="true" />
               <span>Google</span>
@@ -197,7 +270,8 @@ const AuthPage = () => {
             <button
               type="button"
               className="auth-social-btn"
-              onClick={() => handleSocialAuth("apple")}
+              onClick={() => handleUnavailableFeature("Apple sign-in")}
+              disabled={submitting}
             >
               <img src={appleIcon} alt="" aria-hidden="true" />
               <span>Apple</span>
@@ -206,7 +280,8 @@ const AuthPage = () => {
             <button
               type="button"
               className="auth-social-btn"
-              onClick={() => handleSocialAuth("facebook")}
+              onClick={() => handleUnavailableFeature("Facebook sign-in")}
+              disabled={submitting}
             >
               <img src={facebookIcon} alt="" aria-hidden="true" />
               <span>Facebook</span>
@@ -221,6 +296,7 @@ const AuthPage = () => {
                   type="button"
                   className="auth-inline-btn"
                   onClick={() => switchMode("signup")}
+                  disabled={submitting}
                 >
                   Sign Up
                 </button>
@@ -232,6 +308,7 @@ const AuthPage = () => {
                   type="button"
                   className="auth-inline-btn"
                   onClick={() => switchMode("login")}
+                  disabled={submitting}
                 >
                   Login
                 </button>

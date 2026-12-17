@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import ThemeToggle from "../components/ThemeToggle";
+import { apiRequest } from "../services/api";
 import {
   logoIcon,
   addIcon,
@@ -8,11 +9,14 @@ import {
   arrowRightIcon,
 } from "../assets/icons";
 
-const MATERIALS = [
-  { value: "pet", label: "PET Plastic Bottles (15 pts/kg)" },
-  { value: "cans", label: "Aluminium Cans (120 pts/kg)" },
-  { value: "light-alu", label: "Light Aluminium (200 pts/kg)" },
+const DEFAULT_MATERIALS = [
+  { value: "pet", label: "PET Plastic Bottles (10 pts/kg)" },
+  { value: "cans", label: "Aluminium Cans (15 pts/kg)" },
+  { value: "light-alu", label: "Light Aluminium (15 pts/kg)" },
+  { value: "cardboard", label: "Cardboard (15 pts/kg)" },
 ];
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const MonochromeBellIcon = () => (
   <svg
@@ -32,28 +36,148 @@ const MonochromeBellIcon = () => (
 );
 
 const CreateWasteListing = ({ onBackToDashboard }) => {
+  const [materials, setMaterials] = useState(DEFAULT_MATERIALS);
+  const [pickupThresholdKg, setPickupThresholdKg] = useState(20);
   const [material, setMaterial] = useState("");
   const [quantity, setQuantity] = useState("");
   const [description, setDescription] = useState("");
   const [location, setLocation] = useState("");
   const [collectionDate, setCollectionDate] = useState("");
+  const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
   const [submittedMessage, setSubmittedMessage] = useState("");
 
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadMaterials = async () => {
+      try {
+        const data = await apiRequest("/materials");
+        if (!isMounted || !data) return;
+
+        if (typeof data.pickupMinKg === "number" && data.pickupMinKg > 0) {
+          setPickupThresholdKg(data.pickupMinKg);
+        }
+
+        const list = Array.isArray(data.materials)
+          ? data.materials
+          : Array.isArray(data.data)
+            ? data.data
+            : null;
+
+        if (list && list.length > 0) {
+          const mapped = list.map((item) => {
+            const slug =
+              item.slug || item.key || item.code || item.id || item.value;
+            const name = item.label || item.name || item.title || slug;
+            const rate = item.pointsPerKg ?? item.rate;
+            return {
+              value: slug,
+              label:
+                rate !== undefined && !String(name).includes("pts/kg")
+                  ? `${name} (${rate} pts/kg)`
+                  : name,
+            };
+          });
+          setMaterials(mapped);
+        }
+      } catch {
+        // Keep DEFAULT_MATERIALS if /materials isn't reachable yet
+      }
+    };
+
+    loadMaterials();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (imagePreview) {
+        URL.revokeObjectURL(imagePreview);
+      }
+    };
+  }, [imagePreview]);
+
   const numericQty = parseFloat(quantity);
-  const isPickupEligible = !Number.isNaN(numericQty) && numericQty >= 20;
+  const isPickupEligible =
+    !Number.isNaN(numericQty) && numericQty >= pickupThresholdKg;
 
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    setErrorMsg("");
+
+    if (file.size > MAX_IMAGE_BYTES) {
+      setErrorMsg("Image must be 5 MB or smaller.");
+      e.target.value = "";
+      return;
+    }
+
+    if (imagePreview) {
+      URL.revokeObjectURL(imagePreview);
+    }
+
+    setImageFile(file);
     setImagePreview(URL.createObjectURL(file));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setSubmittedMessage(
-      `Listing created (${material || "Recyclable"} • ${quantity || 0} kg/units).`,
-    );
+    setErrorMsg("");
+    setSubmittedMessage("");
+    setSubmitting(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("material", material);
+      formData.append("quantity", String(quantity));
+      formData.append("description", description.trim());
+      formData.append("location", location.trim());
+      formData.append("collectionDate", collectionDate);
+
+      if (imageFile) {
+        formData.append("image", imageFile);
+      }
+
+      const created = await apiRequest("/listings", {
+        method: "POST",
+        body: formData,
+      });
+
+      const code =
+        created?.listing?.listingCode ||
+        created?.data?.listingCode ||
+        created?.listingCode;
+
+      setSubmittedMessage(
+        code
+          ? `Listing ${code} created successfully.`
+          : `Listing created (${material} • ${quantity} kg).`,
+      );
+
+      setMaterial("");
+      setQuantity("");
+      setDescription("");
+      setLocation("");
+      setCollectionDate("");
+      setImageFile(null);
+      if (imagePreview) {
+        URL.revokeObjectURL(imagePreview);
+        setImagePreview(null);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err?.message || "Failed to create listing. Please try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -103,10 +227,11 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
                 className="listing-select"
                 value={material}
                 onChange={(e) => setMaterial(e.target.value)}
+                disabled={submitting}
                 required
               >
                 <option value="">Select Material</option>
-                {MATERIALS.map((item) => (
+                {materials.map((item) => (
                   <option key={item.value} value={item.value}>
                     {item.label}
                   </option>
@@ -127,13 +252,14 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
                 placeholder="Enter Quantity[Kg or Units]"
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
+                disabled={submitting}
                 required
               />
               {!Number.isNaN(numericQty) && numericQty > 0 && (
                 <span className="listing-helper-text">
                   {isPickupEligible
-                    ? "20 kg+ unlocked: Doorstep pickup & bulk bonus eligible."
-                    : "Under 20 kg: Drop-off mode (20 kg+ unlocks pickup)."}
+                    ? `${pickupThresholdKg} kg+ unlocked: Doorstep pickup & bulk bonus eligible.`
+                    : `Under ${pickupThresholdKg} kg: Drop-off mode (${pickupThresholdKg} kg+ unlocks pickup).`}
                 </span>
               )}
             </div>
@@ -148,6 +274,7 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
                 placeholder="Add description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
+                disabled={submitting}
               />
             </div>
           </div>
@@ -180,6 +307,7 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
                 type="file"
                 accept="image/*"
                 onChange={handleImageChange}
+                disabled={submitting}
                 className="sr-only"
               />
             </label>
@@ -206,6 +334,7 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
                 placeholder="Enter Location"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
+                disabled={submitting}
                 required
               />
             </div>
@@ -228,6 +357,7 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
                 className="listing-input listing-input--date"
                 value={collectionDate}
                 onChange={(e) => setCollectionDate(e.target.value)}
+                disabled={submitting}
                 required
               />
               <img
@@ -242,6 +372,12 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
 
         <hr className="listing-divider" />
 
+        {errorMsg && (
+          <p className="auth-error" role="alert">
+            {errorMsg}
+          </p>
+        )}
+
         {submittedMessage && (
           <p className="listing-feedback" role="status">
             {submittedMessage}
@@ -254,12 +390,17 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
               type="button"
               className="btn btn--dark-pill"
               onClick={onBackToDashboard}
+              disabled={submitting}
             >
               Back to Dashboard
             </button>
           )}
-          <button type="submit" className="listing-submit-btn">
-            <span>Submit Listing</span>
+          <button
+            type="submit"
+            className="listing-submit-btn"
+            disabled={submitting}
+          >
+            <span>{submitting ? "Submitting..." : "Submit Listing"}</span>
             <img
               src={arrowRightIcon}
               alt=""

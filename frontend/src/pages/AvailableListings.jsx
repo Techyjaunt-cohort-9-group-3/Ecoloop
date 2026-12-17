@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import ThemeToggle from "../components/ThemeToggle";
+import { apiRequest } from "../services/api";
 import { logoIcon, arrowRightIcon } from "../assets/icons";
 import plasticBottlesImg from "../assets/images/plastic-bottles.png";
 import cardboardBoxesImg from "../assets/images/cardboard-boxes.png";
@@ -8,6 +9,7 @@ import aluminumCansImg from "../assets/images/aluminum-cans.png";
 const INITIAL_AVAILABLE_LISTINGS = [
   {
     id: "avl-1",
+    apiId: "avl-1",
     status: "Pending",
     price: "N 17,500",
     title: "Plastic Bottles 50KG",
@@ -22,6 +24,7 @@ const INITIAL_AVAILABLE_LISTINGS = [
   },
   {
     id: "avl-2",
+    apiId: "avl-2",
     status: "Available",
     price: "N 4,500",
     title: "Cardboard Boxes 30KG",
@@ -36,6 +39,7 @@ const INITIAL_AVAILABLE_LISTINGS = [
   },
   {
     id: "avl-3",
+    apiId: "avl-3",
     status: "Available",
     price: "N 24,000",
     title: "Aluminum Cans 20KG",
@@ -49,6 +53,65 @@ const INITIAL_AVAILABLE_LISTINGS = [
     image: aluminumCansImg,
   },
 ];
+
+const getFallbackImage = (raw = "") => {
+  const value = String(raw).toLowerCase();
+  if (value.includes("cardboard")) return cardboardBoxesImg;
+  if (value.includes("can") || value.includes("alu")) return aluminumCansImg;
+  return plasticBottlesImg;
+};
+
+const formatDateLabel = (isoDate) => {
+  if (!isoDate) return "Today";
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return String(isoDate);
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "2-digit",
+    year: "numeric",
+  }).format(parsed);
+};
+
+const normalizeAvailableListing = (raw) => {
+  const apiId = raw._id || raw.id || raw.listingCode;
+  const rawStatus = String(raw.status || "").toLowerCase();
+  const status =
+    rawStatus === "pending" || rawStatus === "accepted"
+      ? "Pending"
+      : "Available";
+
+  const unit = (raw.unit || "KG").toUpperCase();
+  const qty = raw.quantityKg ?? raw.quantity ?? "";
+  const weightText = qty !== "" ? `${qty}${unit}` : "—";
+  const itemName =
+    raw.materialLabel || raw.material || raw.title || "Waste Listing";
+  const title =
+    raw.title || (qty !== "" ? `${itemName} ${weightText}` : itemName);
+
+  const numericPrice =
+    typeof raw.estimatedPriceNaira === "number"
+      ? raw.estimatedPriceNaira
+      : Number(raw.estimatedPriceNaira) || 0;
+
+  const location = raw.location || "—";
+
+  return {
+    id: apiId || `avl-${Math.random().toString(36).slice(2, 8)}`,
+    apiId,
+    status,
+    price: raw.price || `₦ ${numericPrice.toLocaleString("en-NG")}`,
+    title,
+    itemName,
+    weight: weightText,
+    weightLocation: `${weightText}. ${location}.`,
+    location,
+    distance: raw.distance || raw.deliveryMode || "Nearby",
+    dateLabel: raw.dateLabel || formatDateLabel(raw.collectionDate),
+    description: raw.description || "",
+    image:
+      raw.imageUrl || raw.image || getFallbackImage(raw.material || itemName),
+  };
+};
 
 const MonochromeBellIcon = () => (
   <svg
@@ -138,6 +201,32 @@ const AvailableListings = () => {
   const [statusFilter, setStatusFilter] = useState("All");
   const [selectedListingId, setSelectedListingId] = useState(null);
   const [detailStep, setDetailStep] = useState("details"); // "details" | "verify"
+  const [accepting, setAccepting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [feedbackMsg, setFeedbackMsg] = useState("");
+
+  const fetchAvailableListings = useCallback(async () => {
+    setErrorMsg("");
+    try {
+      const data = await apiRequest("/listings");
+      const rawList = Array.isArray(data.listings)
+        ? data.listings
+        : Array.isArray(data.data)
+          ? data.data
+          : [];
+
+      setListings(rawList.map(normalizeAvailableListing));
+    } catch (err) {
+      setErrorMsg(
+        err?.message || "Showing sample listings while backend is unavailable.",
+      );
+      setListings(INITIAL_AVAILABLE_LISTINGS);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchAvailableListings();
+  }, [fetchAvailableListings]);
 
   const selectedListing = useMemo(
     () => listings.find((item) => item.id === selectedListingId) || null,
@@ -164,6 +253,7 @@ const AvailableListings = () => {
   const handleOpenDetails = (id) => {
     setSelectedListingId(id);
     setDetailStep("details");
+    setErrorMsg("");
   };
 
   const handleBack = () => {
@@ -172,25 +262,45 @@ const AvailableListings = () => {
       return;
     }
     setSelectedListingId(null);
+    setErrorMsg("");
   };
 
-  const handleVerifyAccept = (id) => {
-    setListings((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, status: "Pending" } : item,
-      ),
-    );
-    setDetailStep("details");
-    setSelectedListingId(null);
+  const handleVerifyAccept = async (item) => {
+    if (!item) return;
+    setAccepting(true);
+    setErrorMsg("");
+    setFeedbackMsg("");
+
+    try {
+      await apiRequest("/collections", {
+        method: "POST",
+        body: JSON.stringify({
+          listingId: item.apiId,
+        }),
+      });
+
+      setListings((prev) =>
+        prev.map((entry) =>
+          entry.id === item.id ? { ...entry, status: "Pending" } : entry,
+        ),
+      );
+      setFeedbackMsg(`Collection accepted for ${item.title}.`);
+      setDetailStep("details");
+      setSelectedListingId(null);
+      await fetchAvailableListings();
+    } catch (err) {
+      setErrorMsg(err?.message || "Could not accept collection.");
+    } finally {
+      setAccepting(false);
+    }
   };
 
   const handleVerifyDecline = () => {
     setDetailStep("details");
   };
 
-  // =========================================================
   // DETAIL & QUANTITY VERIFICATION VIEW
-  // =========================================================
+
   if (selectedListing) {
     const isPending = selectedListing.status === "Pending";
 
@@ -238,6 +348,7 @@ const AvailableListings = () => {
               type="button"
               className="listing-detail-back"
               onClick={handleBack}
+              disabled={accepting}
             >
               <ArrowLeftIcon />
               <span>Back</span>
@@ -253,6 +364,12 @@ const AvailableListings = () => {
               {selectedListing.status}
             </span>
           </div>
+
+          {errorMsg && (
+            <p className="auth-error" role="alert">
+              {errorMsg}
+            </p>
+          )}
 
           <div className="listing-detail-body">
             <div className="listing-detail-image-wrap">
@@ -284,14 +401,16 @@ const AvailableListings = () => {
                   <button
                     type="button"
                     className="btn btn--green-pill qty-verify-btn"
-                    onClick={() => handleVerifyAccept(selectedListing.id)}
+                    disabled={accepting}
+                    onClick={() => handleVerifyAccept(selectedListing)}
                   >
-                    Accept
+                    {accepting ? "Accepting..." : "Accept"}
                   </button>
 
                   <button
                     type="button"
                     className="qty-verify-btn qty-verify-btn--decline"
+                    disabled={accepting}
                     onClick={handleVerifyDecline}
                   >
                     Decline
@@ -332,7 +451,7 @@ const AvailableListings = () => {
                 <button
                   type="button"
                   className="btn btn--green-pill listing-detail-accept-btn"
-                  disabled={isPending}
+                  disabled={isPending || accepting}
                   onClick={() => setDetailStep("verify")}
                 >
                   <span>
@@ -353,9 +472,8 @@ const AvailableListings = () => {
     );
   }
 
-  // =========================================================
   // LIST VIEW (Available Listings)
-  // =========================================================
+
   return (
     <div className="supplier-content available-listings-page">
       <div className="available-header">
@@ -391,6 +509,18 @@ const AvailableListings = () => {
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <p className="auth-error" role="alert">
+          {errorMsg}
+        </p>
+      )}
+
+      {feedbackMsg && (
+        <p className="listing-feedback" role="status">
+          {feedbackMsg}
+        </p>
+      )}
 
       {/* Search & Filter Controls */}
       <div className="available-toolbar">

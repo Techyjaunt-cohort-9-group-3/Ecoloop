@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import EcoLoopDiagram from "../components/EcoLoopDiagram";
 import SupplierSidebar, {
@@ -8,7 +8,9 @@ import ThemeToggle from "../components/ThemeToggle";
 import AvailableListings from "./AvailableListings";
 import CreateWasteListing from "./CreateWasteListing";
 import CollectionTracking from "./CollectionTracking";
-import Rewards from "./Rewards"; 
+import Rewards from "./Rewards";
+import { useAuth } from "../context/AuthContext";
+import { apiRequest } from "../services/api";
 import {
   logoIcon,
   leafIcon,
@@ -31,17 +33,12 @@ const COLLECTOR_NAV_ITEMS = [
   DEFAULT_SIDEBAR_ITEMS[4], // Rewards
 ];
 
-const COLLECTOR_STATS = [
-  { id: "saved", value: "15", label: "Saved Listings", icon: leafIcon },
-  {
-    id: "completed",
-    value: "10",
-    label: "Completed Collection",
-    icon: checkIcon,
-  },
-  { id: "pending", value: "5", label: "Pending collection", icon: clockIcon },
-  { id: "points", value: "1200", label: "Points", icon: starIcon },
-];
+const INITIAL_COLLECTOR_STATS = {
+  availableListingsCount: 15,
+  completedPickups: 10,
+  activePickups: 5,
+  totalCollectedKg: 1200,
+};
 
 const MonochromeBellIcon = () => (
   <svg
@@ -62,11 +59,75 @@ const MonochromeBellIcon = () => (
 
 const CollectorDashboard = () => {
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [dashboardStats, setDashboardStats] = useState(INITIAL_COLLECTOR_STATS);
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
 
-  const handleLogout = () => {
-    localStorage.removeItem("ecoloop_role");
-    navigate("/auth?mode=login");
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadCollectorDashboard = async () => {
+      try {
+        const data = await apiRequest("/dashboard/collector");
+        if (!isMounted || !data) return;
+
+        const source = data.stats || data.data || data;
+
+        setDashboardStats({
+          availableListingsCount:
+            source.availableListingsCount ??
+            INITIAL_COLLECTOR_STATS.availableListingsCount,
+          completedPickups:
+            source.completedPickups ?? INITIAL_COLLECTOR_STATS.completedPickups,
+          activePickups:
+            source.activePickups ?? INITIAL_COLLECTOR_STATS.activePickups,
+          totalCollectedKg:
+            source.totalCollectedKg ?? INITIAL_COLLECTOR_STATS.totalCollectedKg,
+        });
+      } catch {
+        // Keep fallback values if backend isn't reachable yet
+      }
+    };
+
+    loadCollectorDashboard();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const collectorStats = [
+    {
+      id: "saved",
+      value: String(dashboardStats.availableListingsCount),
+      label: "Available Listings",
+      icon: leafIcon,
+    },
+    {
+      id: "completed",
+      value: String(dashboardStats.completedPickups),
+      label: "Completed Collection",
+      icon: checkIcon,
+    },
+    {
+      id: "pending",
+      value: String(dashboardStats.activePickups),
+      label: "Active Pickups",
+      icon: clockIcon,
+    },
+    {
+      id: "points",
+      value: String(dashboardStats.totalCollectedKg),
+      label: "Total Collected (KG)",
+      icon: starIcon,
+    },
+  ];
+
+  const displayName = user?.fullName?.trim() || "Precious";
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/auth?mode=login", { replace: true });
   };
 
   const renderContent = () => {
@@ -89,7 +150,7 @@ const CollectorDashboard = () => {
     if (activeTab === "rewards") {
       return (
         <Rewards
-          points={1200}
+          points={dashboardStats.totalCollectedKg}
           onBack={() => setActiveTab("dashboard")}
         />
       );
@@ -170,7 +231,7 @@ const CollectorDashboard = () => {
             >
               <img
                 src={profileAvatarIcon}
-                alt="Precious avatar"
+                alt={`${displayName} avatar`}
                 className="supplier-profile-pill__avatar"
               />
               <img
@@ -185,7 +246,7 @@ const CollectorDashboard = () => {
 
         <header className="supplier-welcome">
           <h1 className="supplier-header__title">
-            <span>Welcome back, Precious!</span>
+            <span>Welcome back, {displayName}!</span>
             <img
               src={wavingHandIcon}
               alt=""
@@ -207,7 +268,7 @@ const CollectorDashboard = () => {
           <h2 className="supplier-section-title">Overview</h2>
 
           <div className="supplier-stats-grid">
-            {COLLECTOR_STATS.map((stat) => (
+            {collectorStats.map((stat) => (
               <article key={stat.id} className="stat-card">
                 <div className="stat-card__icon-box">
                   <img

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import {
   supplierLeafIcon,
   collectorTruckIcon,
@@ -11,6 +12,7 @@ import LoopWatermarkBg from "../components/LoopWatermarkBg";
 const ROLE_OPTIONS = [
   {
     id: "supplier",
+    apiRole: "supplier",
     title: "Supplier",
     description: "List your recycle waste and connect with collectors",
     icon: supplierLeafIcon,
@@ -18,6 +20,7 @@ const ROLE_OPTIONS = [
   },
   {
     id: "collector_recycler",
+    apiRole: "collector",
     title: "Collector / Recycler",
     description: "Find and collect recyclable materials",
     icon: collectorTruckIcon,
@@ -27,20 +30,35 @@ const ROLE_OPTIONS = [
 
 const RoleSelectPage = () => {
   const [selectedRole, setSelectedRole] = useState(null);
+  const [submittingRoleId, setSubmittingRoleId] = useState(null);
+  const [errorMsg, setErrorMsg] = useState("");
   const navigate = useNavigate();
   const location = useLocation();
+  const { selectRole } = useAuth();
 
-  const handleContinue = (roleOption) => {
+  const handleContinue = async (roleOption) => {
     setSelectedRole(roleOption.id);
-    // Save chosen role locally until AuthContext / Backend API is connected
-    localStorage.setItem("ecoloop_role", roleOption.id);
+    setSubmittingRoleId(roleOption.id);
+    setErrorMsg("");
 
-    navigate(roleOption.route, {
-      state: {
-        ...location.state,
-        role: roleOption.id,
-      },
-    });
+    try {
+      await selectRole(roleOption.apiRole);
+      localStorage.setItem("ecoloop_role", roleOption.apiRole);
+
+      navigate(roleOption.route, {
+        replace: true,
+        state: {
+          ...location.state,
+          role: roleOption.apiRole,
+        },
+      });
+    } catch (err) {
+      setErrorMsg(
+        err?.message || "Could not save your role. Please try again.",
+      );
+    } finally {
+      setSubmittingRoleId(null);
+    }
   };
 
   return (
@@ -50,15 +68,24 @@ const RoleSelectPage = () => {
       <div className="container role-page__inner">
         <h1 className="role-page__title">Choose Your Role</h1>
 
+        {errorMsg && (
+          <p className="auth-error" role="alert">
+            {errorMsg}
+          </p>
+        )}
+
         <div className="role-grid">
           {ROLE_OPTIONS.map((role) => {
             const isSelected = selectedRole === role.id;
+            const isSubmitting = submittingRoleId === role.id;
 
             return (
               <article
                 key={role.id}
                 className={`role-card ${isSelected ? "role-card--selected" : ""}`}
-                onClick={() => setSelectedRole(role.id)}
+                onClick={() => {
+                  if (!submittingRoleId) setSelectedRole(role.id);
+                }}
               >
                 <div className="role-card__icon-box">
                   <img
@@ -74,12 +101,13 @@ const RoleSelectPage = () => {
                 <button
                   type="button"
                   className="role-card__btn"
+                  disabled={Boolean(submittingRoleId)}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleContinue(role);
                   }}
                 >
-                  <span>Continue</span>
+                  <span>{isSubmitting ? "Saving..." : "Continue"}</span>
                   <img
                     src={arrowRightIcon}
                     alt=""

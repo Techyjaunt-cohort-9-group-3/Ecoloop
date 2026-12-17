@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import EcoLoopDiagram from "../components/EcoLoopDiagram";
 import SupplierSidebar from "../components/SupplierSidebar";
@@ -7,6 +7,8 @@ import CreateWasteListing from "./CreateWasteListing";
 import MyListing from "./MyListing";
 import CollectionTracking from "./CollectionTracking";
 import Rewards from "./Rewards";
+import { useAuth } from "../context/AuthContext";
+import { apiRequest } from "../services/api";
 import {
   logoIcon,
   leafIcon,
@@ -20,12 +22,12 @@ import {
 } from "../assets/icons";
 import "../styles/supplier.css";
 
-const OVERVIEW_STATS = [
-  { id: "total", value: "12", label: "Total listing", icon: leafIcon },
-  { id: "pending", value: "5", label: "Pending collection", icon: clockIcon },
-  { id: "completed", value: "5", label: "Completed", icon: checkIcon },
-  { id: "points", value: "850", label: "Points", icon: starIcon },
-];
+const INITIAL_STATS = {
+  totalListings: 12,
+  pendingListings: 5,
+  completedListings: 5,
+  pointsBalance: 850,
+};
 
 const MonochromeBellIcon = () => (
   <svg
@@ -46,11 +48,72 @@ const MonochromeBellIcon = () => (
 
 const SupplierDashboard = () => {
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [dashboardStats, setDashboardStats] = useState(INITIAL_STATS);
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
 
-  const handleLogout = () => {
-    localStorage.removeItem("ecoloop_role");
-    navigate("/auth?mode=login");
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadSupplierDashboard = async () => {
+      try {
+        const data = await apiRequest("/dashboard/supplier");
+        if (!isMounted || !data?.stats) return;
+
+        setDashboardStats({
+          totalListings:
+            data.stats.totalListings ?? INITIAL_STATS.totalListings,
+          pendingListings:
+            data.stats.pendingListings ?? INITIAL_STATS.pendingListings,
+          completedListings:
+            data.stats.completedListings ?? INITIAL_STATS.completedListings,
+          pointsBalance:
+            data.stats.pointsBalance ?? INITIAL_STATS.pointsBalance,
+        });
+      } catch {
+        // Keep fallback values if backend isn't reachable yet
+      }
+    };
+
+    loadSupplierDashboard();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const overviewStats = [
+    {
+      id: "total",
+      value: String(dashboardStats.totalListings),
+      label: "Total listing",
+      icon: leafIcon,
+    },
+    {
+      id: "pending",
+      value: String(dashboardStats.pendingListings),
+      label: "Pending collection",
+      icon: clockIcon,
+    },
+    {
+      id: "completed",
+      value: String(dashboardStats.completedListings),
+      label: "Completed",
+      icon: checkIcon,
+    },
+    {
+      id: "points",
+      value: String(dashboardStats.pointsBalance),
+      label: "Points",
+      icon: starIcon,
+    },
+  ];
+
+  const displayName = user?.fullName?.trim() || "Adebola";
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/auth?mode=login", { replace: true });
   };
 
   const renderContent = () => {
@@ -69,10 +132,11 @@ const SupplierDashboard = () => {
     if (activeTab === "collection-requests") {
       return <CollectionTracking onBack={() => setActiveTab("dashboard")} />;
     }
+
     if (activeTab === "rewards") {
       return (
         <Rewards
-          points={850}
+          points={dashboardStats.pointsBalance}
           onBack={() => setActiveTab("dashboard")}
         />
       );
@@ -116,7 +180,7 @@ const SupplierDashboard = () => {
             >
               <img
                 src={profileAvatarIcon}
-                alt="Adebola avatar"
+                alt={`${displayName} avatar`}
                 className="supplier-profile-pill__avatar"
               />
               <img
@@ -132,7 +196,7 @@ const SupplierDashboard = () => {
         {/* Welcome Heading directly underneath SUPPLIER WORKSPACE */}
         <header className="supplier-welcome">
           <h1 className="supplier-header__title">
-            <span>Welcome back, Adebola!</span>
+            <span>Welcome back, {displayName}!</span>
             <img
               src={wavingHandIcon}
               alt=""
@@ -155,7 +219,7 @@ const SupplierDashboard = () => {
           <h2 className="supplier-section-title">Overview</h2>
 
           <div className="supplier-stats-grid">
-            {OVERVIEW_STATS.map((stat) => (
+            {overviewStats.map((stat) => (
               <article key={stat.id} className="stat-card">
                 <div className="stat-card__icon-box">
                   <img
