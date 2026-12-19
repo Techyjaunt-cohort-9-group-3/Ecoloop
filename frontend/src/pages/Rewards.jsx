@@ -4,6 +4,7 @@ import rewardsTrophy from "../assets/rewards-trophy.png";
 import rewardsVoucher from "../assets/rewards-voucher.png";
 import rewardsBag from "../assets/rewards-bag.png";
 import "../styles/supplier.css";
+import ThemeToggle from "../components/ThemeToggle";
 
 const FALLBACK_CATALOG = [
   {
@@ -49,6 +50,23 @@ const BackArrowIcon = () => (
   >
     <line x1="19" y1="12" x2="5" y2="12" />
     <polyline points="12 19 5 12 12 5" />
+  </svg>
+);
+
+const MonochromeBellIcon = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
   </svg>
 );
 
@@ -199,6 +217,22 @@ const Rewards = ({ points = 850, onBack }) => {
 
   return (
     <div className="rewards-page">
+      <div className="supplier-topbar">
+        <div className="supplier-topbar__left">
+          <h2>Your Rewards</h2>
+        </div>
+        <div className="supplier-header__actions">
+      <ThemeToggle />
+      <button
+        type="button"
+        className="supplier-icon-btn"
+        aria-label="Notifications"
+      >
+        <MonochromeBellIcon />
+      </button>
+    </div>
+      </div>
+      
       <button
         className="rewards-back-btn"
         type="button"
