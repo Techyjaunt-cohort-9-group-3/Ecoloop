@@ -1,0 +1,42 @@
+:root {
+  /* Page & Surface Colors */
+  --bg-page: #eceeed;
+  --bg-surface: #f7f8f7;
+  --bg-dark-card: #15171c;
+  --bg-dark-deep: #0d0e12;
+
+  /* Brand Greens */
+  --green-primary: #009e49;
+  --green-hover: #00823c;
+  --green-mint: #58d68d;
+  --green-soft-bg: #dff0e6;
+
+  /* Typography */
+  --text-primary: #15171c;
+  --text-secondary: #5e646e;
+  --text-muted: #8b949e;
+  --text-inverse: #ffffff;
+
+  /* Borders & Radii */
+  --border-subtle: #d5d8d6;
+  --border-card: #e1e4e2;
+  --radius-pill: 999px;
+  --radius-card: 18px;
+  --radius-diagram: 24px;
+  --radius-badge: 8px;
+
+  /* Layout */
+  --container-max: 1200px;
+}
+/* Dark Mode Theme Overrides */
+[data-theme="dark"] {
+  --bg-page: #0b0f0d;
+  --bg-surface: #131916;
+  --bg-dark-card: #18201c;
+  --text-primary: #f3f6f4;
+  --text-secondary: #a3b0a8;
+  --text-muted: #7d8a82;
+  --border-card: #232d28;
+  --border-subtle: #2b3731;
+  --green-soft-bg: rgba(34, 197, 94, 0.14);
+}
