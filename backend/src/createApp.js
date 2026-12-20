@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import mongoose from "mongoose";
+import { corsOptions } from "./config/cors.js";
 import { MATERIALS, PICKUP_MIN_KG } from "./constants/materials.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import adminRoutes from "./routes/adminRoutes.js";
@@ -12,27 +13,12 @@ import notificationRoutes from "./routes/notificationRoutes.js";
 import recyclerRoutes from "./routes/recyclerRoutes.js";
 import rewardRoutes from "./routes/rewardRoutes.js";
 
-function getAllowedOrigins() {
-  const raw = process.env.CLIENT_URL || "http://localhost:5173";
-  return raw
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-}
-
 /**
  * Create and configure the Express application instance.
  */
 export function createApp() {
   const app = express();
-  const allowedOrigins = getAllowedOrigins();
-
-  app.use(
-    cors({
-      origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
-      credentials: true,
-    }),
-  );
+  app.use(cors(corsOptions()));
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ extended: true }));
 

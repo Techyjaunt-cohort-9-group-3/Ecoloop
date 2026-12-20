@@ -61,7 +61,7 @@ Update `.env` with valid values before starting the server.
 | `JWT_SECRET` | Yes | Secret used to sign and verify JWTs. |
 | `JWT_EXPIRES_IN` | No | Standard JWT lifetime. Defaults to `1h`. |
 | `JWT_REMEMBER_EXPIRES_IN` | No | Remember-me JWT lifetime. Defaults to `7d`. |
-| `CLIENT_URL` | No | Allowed frontend origin(s), separated by commas. Defaults to `http://localhost:5173`. |
+| `CLIENT_URL` | No | Deployed frontend origin(s) allowed by CORS, separated by commas; `*` matches one subdomain label (e.g. `https://*.vercel.app`). The first entry is also where Google sign-in and password-reset links send users. Defaults to `http://localhost:5173`. Local origins (`localhost` / `127.0.0.1`, any port) are always allowed. |
 | `BACKEND_URL` | No | Public backend URL used to build the Google OAuth callback. Defaults to `http://localhost:3000`. |
 | `GOOGLE_CLIENT_ID` | For Google OAuth | Google OAuth web application client ID. |
 | `GOOGLE_CLIENT_SECRET` | For redirect OAuth | Google OAuth web application client secret. Not needed for Google ID-token verification. |
@@ -319,13 +319,20 @@ In development mode, 500-level errors may also include an error stack.
 
 ## CORS
 
-`CLIENT_URL` may contain one origin or a comma-separated list of origins:
+The API echoes the request's `Origin` back (with `Vary: Origin`) when it is allowed:
+
+- **Local development:** `http://localhost:<any port>` and `http://127.0.0.1:<any port>` are always allowed, so `vite`, `vite preview` and a second dev server all work against the hosted API.
+- **Deployed frontends:** list each origin in `CLIENT_URL`, separated by commas. Trailing slashes and letter case don't matter. `*` matches a single subdomain label, which is handy for preview deployments:
 
 ```env
-CLIENT_URL=http://localhost:5173,http://127.0.0.1:5173
+CLIENT_URL=https://ecoloop.example.com,https://*.vercel.app
 ```
 
-Credentialed CORS requests are enabled.
+Requests from any other origin get no CORS headers (the browser blocks them), and the server logs `CORS: blocked requests from <origin>` once per origin. Requests without an `Origin` header (curl, Postman, server-to-server) are not affected.
+
+Credentialed CORS requests are enabled, and browsers may cache a preflight for 24 hours.
+
+In local development the frontend doesn't need CORS at all: `vite` proxies `/api` to the API (see `frontend/vite.config.js`).
 
 ## Database Setup
 
@@ -363,7 +370,7 @@ Confirm all three Cloudinary variables are set and valid.
 
 ### Frontend connection/CORS failure
 
-Set `CLIENT_URL` to the exact frontend origin and restart the backend.
+Look for `CORS: blocked requests from <origin>` in the server log, add that origin to `CLIENT_URL` (comma-separated), and restart or redeploy the backend.
 
 ### Port already in use
 
