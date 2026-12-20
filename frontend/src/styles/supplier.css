@@ -2257,13 +2257,14 @@ align-items: stretch;
 min-height: 536px;
 padding: 48px 20px 19px;
 border-radius: 16px;
-background: var(--bg-primary);
-color: var(--text-primary);
+background: var(--green-primary);
+color: #ffffff;
 display: flex;
 flex-direction: column;
 align-items: center;
 text-align: center;
 box-sizing: border-box;
+transition: background-color 0.2s ease;
 }
 
 .rewards-points-card h2 {
@@ -2291,11 +2292,12 @@ margin-top: auto;
 padding: 18px 22px;
 border: none;
 border-radius: 11px;
-background: var(--bg-primary);
-color: var(--text-primary);
+background: #ffffff;
+color: var(--green-primary);
 font-size: 17px;
 font-weight: 600;
 cursor: pointer;
+transition: background-color 0.2s ease;
 }
 
 .rewards-right-column {
@@ -2319,8 +2321,8 @@ width: 70%;
 margin: 0 auto 22px;
 padding: 15px 10px;
 border-radius: 10px;
-background: var(--bg-primary);
-color: var(--text-primary);
+background: var(--green-primary);
+color: #ffffff;
 text-align: center;
 font-size: 25px;
 font-weight: 600;
@@ -2359,11 +2361,12 @@ min-width: 169px;
 padding: 19px 20px;
 border: none;
 border-radius: 10px;
-background: var(--bg-primary);
-color: var(--text-primary);
+background: var(--green-primary);
+color: #ffffff;
 font-size: 17px;
 font-weight: 600;
 cursor: pointer;
+transition: background-color 0.2s ease;
 }
 
 .rewards-activity {
@@ -2467,4 +2470,12 @@ font-size: 20px;
 .rewards-activity span {
 font-size: 19px;
 }
+}
+
+.rewards-page .supplier-topbar__left h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: clamp(1.85rem, 3.4vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }

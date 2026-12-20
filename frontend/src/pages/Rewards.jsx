@@ -9,6 +9,8 @@ import rewardsTrophy from "../assets/rewards-trophy.png";
 import rewardsVoucher from "../assets/rewards-voucher.png";
 import rewardsBag from "../assets/rewards-bag.png";
 import "../styles/supplier.css";
+import ThemeToggle from "../components/ThemeToggle";
+import NotificationBell from "../components/NotificationBell";
 
 const BackArrowIcon = () => (
   <svg
@@ -158,6 +160,16 @@ const Rewards = ({ onBack }) => {
 
   return (
     <div className="rewards-page">
+      <div className="supplier-topbar">
+        <div className="supplier-topbar__left">
+          <h2>Your Rewards</h2>
+        </div>
+        <div className="supplier-header__actions">
+          <ThemeToggle />
+          <NotificationBell />
+        </div>
+      </div>
+
       <button
         className="rewards-back-btn"
         type="button"
