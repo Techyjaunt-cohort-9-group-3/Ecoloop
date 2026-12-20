@@ -1,59 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import ThemeToggle from "../components/ThemeToggle";
+import NotificationBell from "../components/NotificationBell";
+import {
+  EmptyState,
+  LoadError,
+  LoadingState,
+} from "../components/AsyncState";
 import { apiRequest } from "../services/api";
 import { logoIcon, arrowRightIcon } from "../assets/icons";
 import plasticBottlesImg from "../assets/images/plastic-bottles.png";
 import cardboardBoxesImg from "../assets/images/cardboard-boxes.png";
 import aluminumCansImg from "../assets/images/aluminum-cans.png";
 
-const INITIAL_AVAILABLE_LISTINGS = [
-  {
-    id: "avl-1",
-    apiId: "avl-1",
-    status: "Pending",
-    price: "N 17,500",
-    title: "Plastic Bottles 50KG",
-    itemName: "Plastic Bottles",
-    weight: "50KG",
-    weightLocation: "50KG. Ikeja, Lagos.",
-    location: "Ikeja, Lagos",
-    distance: "1.5KM",
-    dateLabel: "Today",
-    description: "Sorted clear and blue PET bottles",
-    image: plasticBottlesImg,
-  },
-  {
-    id: "avl-2",
-    apiId: "avl-2",
-    status: "Available",
-    price: "N 4,500",
-    title: "Cardboard Boxes 30KG",
-    itemName: "Cardboard Boxes",
-    weight: "30KG",
-    weightLocation: "30KG. Maitama, Abuja.",
-    location: "Maitama, Abuja",
-    distance: "2.0KM",
-    dateLabel: "Today",
-    description: "Neatly packed cartons",
-    image: cardboardBoxesImg,
-  },
-  {
-    id: "avl-3",
-    apiId: "avl-3",
-    status: "Available",
-    price: "N 24,000",
-    title: "Aluminum Cans 20KG",
-    itemName: "Aluminum Cans",
-    weight: "20KG",
-    weightLocation: "20KG. Eleme, Port-Harcourt.",
-    location: "Eleme, Port-Harcourt",
-    distance: "3.2KM",
-    dateLabel: "Today",
-    description: "Crushed clean beverage cans",
-    image: aluminumCansImg,
-  },
-];
-
+// Stock photo per material, used when a listing has no uploaded image.
 const getFallbackImage = (raw = "") => {
   const value = String(raw).toLowerCase();
   if (value.includes("cardboard")) return cardboardBoxesImg;
@@ -61,8 +20,13 @@ const getFallbackImage = (raw = "") => {
   return plasticBottlesImg;
 };
 
+const DELIVERY_MODE_LABELS = {
+  pickup: "Doorstep pickup",
+  dropoff: "Drop-off",
+};
+
 const formatDateLabel = (isoDate) => {
-  if (!isoDate) return "Today";
+  if (!isoDate) return "—";
   const parsed = new Date(isoDate);
   if (Number.isNaN(parsed.getTime())) return String(isoDate);
   return new Intl.DateTimeFormat("en-US", {
@@ -105,30 +69,13 @@ const normalizeAvailableListing = (raw) => {
     weight: weightText,
     weightLocation: `${weightText}. ${location}.`,
     location,
-    distance: raw.distance || raw.deliveryMode || "Nearby",
+    distance: DELIVERY_MODE_LABELS[raw.deliveryMode] || "—",
     dateLabel: raw.dateLabel || formatDateLabel(raw.collectionDate),
     description: raw.description || "",
     image:
       raw.imageUrl || raw.image || getFallbackImage(raw.material || itemName),
   };
 };
-
-const MonochromeBellIcon = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-  </svg>
-);
 
 const SearchIcon = () => (
   <svg
@@ -196,7 +143,9 @@ const ArrowLeftIcon = () => (
 );
 
 const AvailableListings = () => {
-  const [listings, setListings] = useState(INITIAL_AVAILABLE_LISTINGS);
+  const [listings, setListings] = useState([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [selectedListingId, setSelectedListingId] = useState(null);
@@ -206,27 +155,27 @@ const AvailableListings = () => {
   const [feedbackMsg, setFeedbackMsg] = useState("");
 
   const fetchAvailableListings = useCallback(async () => {
-    setErrorMsg("");
     try {
       const data = await apiRequest("/listings");
-      const rawList = Array.isArray(data.listings)
-        ? data.listings
-        : Array.isArray(data.data)
-          ? data.data
-          : [];
-
+      const rawList = Array.isArray(data.listings) ? data.listings : [];
       setListings(rawList.map(normalizeAvailableListing));
+      setLoadError("");
     } catch (err) {
-      setErrorMsg(
-        err?.message || "Showing sample listings while backend is unavailable.",
-      );
-      setListings(INITIAL_AVAILABLE_LISTINGS);
+      setLoadError(err?.message || "Could not load available listings.");
+    } finally {
+      setListLoading(false);
     }
   }, []);
 
   useEffect(() => {
     fetchAvailableListings();
   }, [fetchAvailableListings]);
+
+  const retryListings = () => {
+    setListLoading(true);
+    setLoadError("");
+    fetchAvailableListings();
+  };
 
   const selectedListing = useMemo(
     () => listings.find((item) => item.id === selectedListingId) || null,
@@ -329,13 +278,7 @@ const AvailableListings = () => {
           <div className="supplier-header__actions">
             <ThemeToggle />
 
-            <button
-              type="button"
-              className="supplier-icon-btn available-bell-btn"
-              aria-label="Notifications"
-            >
-              <MonochromeBellIcon />
-            </button>
+            <NotificationBell className="supplier-icon-btn available-bell-btn" />
           </div>
         </div>
 
@@ -499,14 +442,7 @@ const AvailableListings = () => {
         <div className="supplier-header__actions">
           <ThemeToggle />
 
-          <button
-            type="button"
-            className="supplier-icon-btn available-bell-btn"
-            aria-label="Notifications"
-          >
-            <MonochromeBellIcon />
-            <span className="available-bell-dot" aria-hidden="true" />
-          </button>
+          <NotificationBell className="supplier-icon-btn available-bell-btn" />
         </div>
       </div>
 
@@ -553,8 +489,20 @@ const AvailableListings = () => {
       </div>
 
       {/* Listings Stack */}
-      <section className="available-list" aria-label="Waste listings">
-        {filteredListings.length === 0 ? (
+      <section
+        className="available-list"
+        aria-label="Waste listings"
+        aria-busy={listLoading}
+      >
+        {listLoading ? (
+          <LoadingState label="Loading available listings…" />
+        ) : loadError ? (
+          <LoadError message={loadError} onRetry={retryListings} />
+        ) : listings.length === 0 ? (
+          <EmptyState>
+            No waste listings are available right now. Check back soon.
+          </EmptyState>
+        ) : filteredListings.length === 0 ? (
           <div className="available-empty">
             <p>No waste listings match your search or filter.</p>
           </div>

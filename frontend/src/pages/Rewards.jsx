@@ -1,39 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
+import {
+  EmptyState,
+  LoadError,
+  LoadingState,
+} from "../components/AsyncState";
 import { apiRequest } from "../services/api";
 import rewardsTrophy from "../assets/rewards-trophy.png";
 import rewardsVoucher from "../assets/rewards-voucher.png";
 import rewardsBag from "../assets/rewards-bag.png";
 import "../styles/supplier.css";
-
-const FALLBACK_CATALOG = [
-  {
-    id: "reward-10",
-    title: "₦3,500 Cash / Voucher",
-    pointsCost: 10,
-    image: rewardsVoucher,
-  },
-  {
-    id: "reward-20",
-    title: "₦7,000 Cash / Voucher",
-    pointsCost: 20,
-    image: rewardsVoucher,
-  },
-  {
-    id: "reward-50",
-    title: "Sorting Bin Kit",
-    pointsCost: 50,
-    image: rewardsBag,
-  },
-];
-
-const FALLBACK_ACTIVITY = [
-  {
-    id: "act-1",
-    pointsLabel: "100 points",
-    title: "Collection Verified",
-    dateLabel: "Nov 27, 2026",
-  },
-];
 
 const BackArrowIcon = () => (
   <svg
@@ -53,7 +28,7 @@ const BackArrowIcon = () => (
 );
 
 const formatActivityDate = (rawDate) => {
-  if (!rawDate) return "Recent";
+  if (!rawDate) return "—";
   const parsed = new Date(rawDate);
   if (Number.isNaN(parsed.getTime())) return String(rawDate);
   return new Intl.DateTimeFormat("en-US", {
@@ -72,7 +47,7 @@ const normalizeCatalogItem = (item, index) => {
   return {
     id: item.id || item._id || item.rewardId || `reward-${index}`,
     title,
-    pointsCost: Number(item.pointsCost ?? item.points ?? 10) || 10,
+    pointsCost: Number(item.pointsCost ?? item.points) || 0,
     image:
       item.imageUrl || item.image || (isBagOrKit ? rewardsBag : rewardsVoucher),
   };
@@ -93,68 +68,52 @@ const normalizeTransaction = (tx, index) => {
   };
 };
 
-const Rewards = ({ points = 850, onBack }) => {
-  const [pointsBalance, setPointsBalance] = useState(points);
-  const [minRedeemPoints, setMinRedeemPoints] = useState(10);
-  const [eligibleForWithdrawal, setEligibleForWithdrawal] = useState(
-    Number(points) >= 10,
-  );
-  const [catalog, setCatalog] = useState(FALLBACK_CATALOG);
-  const [transactions, setTransactions] = useState(FALLBACK_ACTIVITY);
+const Rewards = ({ onBack }) => {
+  const [rewards, setRewards] = useState(null);
+  const [rewardsLoading, setRewardsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [redeemingId, setRedeemingId] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState("");
 
-  useEffect(() => {
-    setPointsBalance(points);
-    setEligibleForWithdrawal(Number(points) >= minRedeemPoints);
-  }, [points, minRedeemPoints]);
-
   const loadRewards = useCallback(async () => {
-    setErrorMsg("");
     try {
       const data = await apiRequest("/rewards");
-      const payload =
-        data?.data && !Array.isArray(data.data) ? data.data : data;
-
-      if (typeof payload?.pointsBalance === "number") {
-        setPointsBalance(payload.pointsBalance);
-      }
-
-      if (
-        typeof payload?.minRedeemPoints === "number" &&
-        payload.minRedeemPoints > 0
-      ) {
-        setMinRedeemPoints(payload.minRedeemPoints);
-      }
-
-      if (typeof payload?.eligibleForWithdrawal === "boolean") {
-        setEligibleForWithdrawal(payload.eligibleForWithdrawal);
-      }
-
-      if (Array.isArray(payload?.catalog) && payload.catalog.length > 0) {
-        setCatalog(payload.catalog.map(normalizeCatalogItem));
-      }
-
-      const txList = Array.isArray(payload?.transactions)
-        ? payload.transactions
-        : Array.isArray(payload?.history)
-          ? payload.history
-          : null;
-
-      if (txList && txList.length > 0) {
-        setTransactions(txList.map(normalizeTransaction));
-      }
+      setRewards({
+        pointsBalance: Number(data.pointsBalance) || 0,
+        minRedeemPoints: Number(data.minRedeemPoints) || 0,
+        eligibleForWithdrawal: Boolean(data.eligibleForWithdrawal),
+        catalog: (Array.isArray(data.catalog) ? data.catalog : []).map(
+          normalizeCatalogItem,
+        ),
+        transactions: (Array.isArray(data.transactions)
+          ? data.transactions
+          : []
+        ).map(normalizeTransaction),
+      });
+      setLoadError("");
     } catch (err) {
-      setErrorMsg(
-        err?.message || "Showing sample rewards while backend is unavailable.",
-      );
+      setLoadError(err?.message || "Could not load your rewards.");
+    } finally {
+      setRewardsLoading(false);
     }
   }, []);
 
   useEffect(() => {
     loadRewards();
   }, [loadRewards]);
+
+  const retryRewards = () => {
+    setRewardsLoading(true);
+    setLoadError("");
+    loadRewards();
+  };
+
+  const pointsBalance = rewards?.pointsBalance ?? 0;
+  const minRedeemPoints = rewards?.minRedeemPoints ?? 0;
+  const eligibleForWithdrawal = rewards?.eligibleForWithdrawal ?? false;
+  const catalog = rewards?.catalog ?? [];
+  const transactions = rewards?.transactions ?? [];
 
   const handleRedeem = async (reward) => {
     setErrorMsg("");
@@ -221,6 +180,13 @@ const Rewards = ({ points = 850, onBack }) => {
         </p>
       )}
 
+      {rewardsLoading && <LoadingState label="Loading your rewards…" />}
+
+      {!rewardsLoading && loadError && (
+        <LoadError message={loadError} onRetry={retryRewards} />
+      )}
+
+      {!rewardsLoading && rewards && (
       <div className="rewards-content">
         <section className="rewards-points-card">
           <h2>{pointsBalance}</h2>
@@ -245,6 +211,10 @@ const Rewards = ({ points = 850, onBack }) => {
         <div className="rewards-right-column">
           <section className="rewards-available">
             <h2>Available Rewards</h2>
+
+            {catalog.length === 0 && (
+              <EmptyState>No rewards are available right now.</EmptyState>
+            )}
 
             {catalog.map((reward) => {
               const isRowRedeeming = redeemingId === reward.id;
@@ -272,6 +242,12 @@ const Rewards = ({ points = 850, onBack }) => {
 
           <section className="rewards-activity">
             <h2>Recent Activity</h2>
+            {transactions.length === 0 && (
+              <EmptyState>
+                No activity yet. Points appear here once a collection is
+                verified.
+              </EmptyState>
+            )}
             {transactions.map((tx) => (
               <div key={tx.id}>
                 <h3>{tx.pointsLabel}</h3>
@@ -282,6 +258,7 @@ const Rewards = ({ points = 850, onBack }) => {
           </section>
         </div>
       </div>
+      )}
     </div>
   );
 };

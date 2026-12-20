@@ -58,3 +58,113 @@ svg {
   border-color: var(--green-primary);
   color: var(--green-primary);
 }
+
+/* Async states: loading, load errors, empty results */
+.loading-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px 16px;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.loading-state--inline {
+  justify-content: flex-start;
+  padding: 12px 0;
+}
+
+.loading-state__spinner {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 3px solid var(--border-card);
+  border-top-color: var(--green-primary);
+  border-radius: 50%;
+  animation: ecoloop-spin 0.8s linear infinite;
+}
+
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid #f5c2bd;
+  border-radius: var(--radius-badge);
+  background-color: #fdecea;
+  color: #b42318;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.load-error p {
+  margin: 0;
+}
+
+.load-error__retry {
+  padding: 6px 14px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .load-error {
+  border-color: rgba(239, 68, 68, 0.35);
+  background-color: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+}
+
+.empty-state {
+  margin: 0;
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+}
+
+.skeleton {
+  display: inline-block;
+  min-width: 3ch;
+  height: 1em;
+  border-radius: 6px;
+  vertical-align: middle;
+  background: linear-gradient(
+    90deg,
+    var(--border-card) 25%,
+    var(--bg-surface) 50%,
+    var(--border-card) 75%
+  );
+  background-size: 200% 100%;
+  animation: ecoloop-shimmer 1.2s ease-in-out infinite;
+}
+
+@keyframes ecoloop-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ecoloop-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-state__spinner,
+  .skeleton {
+    animation: none;
+  }
+}

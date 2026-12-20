@@ -2,14 +2,10 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import EcoLoopDiagram from "../components/EcoLoopDiagram";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE_URL, apiRequest } from "../services/api";
+import { getRoleDashboardPath } from "../utils/roleRoutes";
 import { logoIcon, googleIcon, appleIcon, facebookIcon } from "../assets/icons";
 import "../styles/auth-landing.css";
-
-const getRoleDashboardPath = (role) => {
-  if (role === "collector") return "/collector/dashboard";
-  if (role === "supplier") return "/supplier/dashboard";
-  return "/select-role";
-};
 
 const AuthPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -33,7 +29,8 @@ const AuthPage = () => {
     const queryMode =
       searchParams.get("mode") === "signup" ? "signup" : "login";
     setMode(queryMode);
-    setErrorMsg("");
+    // The Google OAuth callback redirects here with ?error=<message> on failure.
+    setErrorMsg(searchParams.get("error") || "");
     setInfoMsg("");
   }, [searchParams]);
 
@@ -71,6 +68,59 @@ const AuthPage = () => {
             : "Could not create account. Please try again."),
       );
     } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    setErrorMsg("");
+    setInfoMsg("");
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setErrorMsg("Enter your email address above, then select Forgot Password.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const data = await apiRequest("/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email: trimmedEmail }),
+      });
+      setInfoMsg(
+        data.message ||
+          "If an account with that email exists, a reset link has been sent.",
+      );
+    } catch (err) {
+      setErrorMsg(
+        err?.message || "Could not send a reset link. Please try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setErrorMsg("");
+    setInfoMsg("");
+    setSubmitting(true);
+
+    const googleAuthUrl = `${API_BASE_URL}/auth/oauth/google`;
+    try {
+      // Probe first: when Google OAuth isn't configured the API answers with a
+      // JSON error instead of a redirect, and we'd rather show that inline.
+      const probe = await fetch(googleAuthUrl, { redirect: "manual" });
+      if (probe.type !== "opaqueredirect") {
+        const data = await probe.json().catch(() => ({}));
+        throw new Error(
+          data.message || "Google sign-in is not available right now.",
+        );
+      }
+      // Full-page redirect: Google returns via the API to /auth/callback.
+      window.location.assign(googleAuthUrl);
+    } catch (err) {
+      setErrorMsg(err?.message || "Google sign-in is not available right now.");
       setSubmitting(false);
     }
   };
@@ -229,7 +279,7 @@ const AuthPage = () => {
                 <button
                   type="button"
                   className="auth-link auth-inline-btn"
-                  onClick={() => handleUnavailableFeature("Password reset")}
+                  onClick={handleForgotPassword}
                   disabled={submitting}
                 >
                   Forgot Password?
@@ -260,7 +310,7 @@ const AuthPage = () => {
             <button
               type="button"
               className="auth-social-btn"
-              onClick={() => handleUnavailableFeature("Google sign-in")}
+              onClick={handleGoogleSignIn}
               disabled={submitting}
             >
               <img src={googleIcon} alt="" aria-hidden="true" />

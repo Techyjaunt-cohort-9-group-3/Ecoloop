@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import ThemeToggle from "../components/ThemeToggle";
+import NotificationBell from "../components/NotificationBell";
+import { LoadError } from "../components/AsyncState";
 import { apiRequest } from "../services/api";
 import {
   logoIcon,
@@ -9,35 +11,13 @@ import {
   arrowRightIcon,
 } from "../assets/icons";
 
-const DEFAULT_MATERIALS = [
-  { value: "pet", label: "PET Plastic Bottles (10 pts/kg)" },
-  { value: "cans", label: "Aluminium Cans (15 pts/kg)" },
-  { value: "light-alu", label: "Light Aluminium (15 pts/kg)" },
-  { value: "cardboard", label: "Cardboard (15 pts/kg)" },
-];
-
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-const MonochromeBellIcon = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-  </svg>
-);
-
 const CreateWasteListing = ({ onBackToDashboard }) => {
-  const [materials, setMaterials] = useState(DEFAULT_MATERIALS);
-  const [pickupThresholdKg, setPickupThresholdKg] = useState(20);
+  const [materials, setMaterials] = useState([]);
+  const [materialsLoading, setMaterialsLoading] = useState(true);
+  const [materialsError, setMaterialsError] = useState("");
+  const [pickupThresholdKg, setPickupThresholdKg] = useState(null);
   const [material, setMaterial] = useState("");
   const [quantity, setQuantity] = useState("");
   const [description, setDescription] = useState("");
@@ -49,51 +29,40 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
   const [errorMsg, setErrorMsg] = useState("");
   const [submittedMessage, setSubmittedMessage] = useState("");
 
-  useEffect(() => {
-    let isMounted = true;
-
-    const loadMaterials = async () => {
-      try {
-        const data = await apiRequest("/materials");
-        if (!isMounted || !data) return;
-
-        if (typeof data.pickupMinKg === "number" && data.pickupMinKg > 0) {
-          setPickupThresholdKg(data.pickupMinKg);
-        }
-
-        const list = Array.isArray(data.materials)
-          ? data.materials
-          : Array.isArray(data.data)
-            ? data.data
-            : null;
-
-        if (list && list.length > 0) {
-          const mapped = list.map((item) => {
-            const slug =
-              item.slug || item.key || item.code || item.id || item.value;
-            const name = item.label || item.name || item.title || slug;
-            const rate = item.pointsPerKg ?? item.rate;
-            return {
-              value: slug,
-              label:
-                rate !== undefined && !String(name).includes("pts/kg")
-                  ? `${name} (${rate} pts/kg)`
-                  : name,
-            };
-          });
-          setMaterials(mapped);
-        }
-      } catch {
-        // Keep DEFAULT_MATERIALS if /materials isn't reachable yet
-      }
-    };
-
-    loadMaterials();
-
-    return () => {
-      isMounted = false;
-    };
+  const loadMaterials = useCallback(async () => {
+    try {
+      const data = await apiRequest("/materials");
+      setPickupThresholdKg(
+        typeof data.pickupMinKg === "number" ? data.pickupMinKg : null,
+      );
+      setMaterials(
+        (Array.isArray(data.materials) ? data.materials : []).map((item) => ({
+          value: item.code,
+          label:
+            item.pointsPerKg !== undefined
+              ? `${item.label} (${item.pointsPerKg} pts/kg)`
+              : item.label,
+        })),
+      );
+      setMaterialsError("");
+    } catch (err) {
+      setMaterialsError(err?.message || "Could not load materials.");
+    } finally {
+      setMaterialsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadMaterials();
+  }, [loadMaterials]);
+
+  const retryMaterials = () => {
+    setMaterialsLoading(true);
+    setMaterialsError("");
+    loadMaterials();
+  };
+
+  const materialsReady = !materialsLoading && materials.length > 0;
 
   useEffect(() => {
     return () => {
@@ -105,7 +74,9 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
 
   const numericQty = parseFloat(quantity);
   const isPickupEligible =
-    !Number.isNaN(numericQty) && numericQty >= pickupThresholdKg;
+    pickupThresholdKg !== null &&
+    !Number.isNaN(numericQty) &&
+    numericQty >= pickupThresholdKg;
 
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
@@ -197,13 +168,7 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
         <div className="supplier-header__actions">
           <ThemeToggle />
 
-          <button
-            type="button"
-            className="supplier-icon-btn"
-            aria-label="Notifications"
-          >
-            <MonochromeBellIcon />
-          </button>
+          <NotificationBell />
         </div>
       </div>
 
@@ -213,6 +178,10 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
           Provide details about your recyclable waste.
         </p>
       </header>
+
+      {materialsError && (
+        <LoadError message={materialsError} onRetry={retryMaterials} />
+      )}
 
       <form className="listing-form-card" onSubmit={handleSubmit}>
         <div className="listing-form-grid">
@@ -227,10 +196,17 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
                 className="listing-select"
                 value={material}
                 onChange={(e) => setMaterial(e.target.value)}
-                disabled={submitting}
+                disabled={submitting || !materialsReady}
+                aria-busy={materialsLoading}
                 required
               >
-                <option value="">Select Material</option>
+                <option value="">
+                  {materialsLoading
+                    ? "Loading materials…"
+                    : materials.length === 0
+                      ? "No materials available"
+                      : "Select Material"}
+                </option>
                 {materials.map((item) => (
                   <option key={item.value} value={item.value}>
                     {item.label}
@@ -255,7 +231,9 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
                 disabled={submitting}
                 required
               />
-              {!Number.isNaN(numericQty) && numericQty > 0 && (
+              {pickupThresholdKg !== null &&
+                !Number.isNaN(numericQty) &&
+                numericQty > 0 && (
                 <span className="listing-helper-text">
                   {isPickupEligible
                     ? `${pickupThresholdKg} kg+ unlocked: Doorstep pickup & bulk bonus eligible.`
@@ -398,7 +376,7 @@ const CreateWasteListing = ({ onBackToDashboard }) => {
           <button
             type="submit"
             className="listing-submit-btn"
-            disabled={submitting}
+            disabled={submitting || !materialsReady}
           >
             <span>{submitting ? "Submitting..." : "Submit Listing"}</span>
             <img

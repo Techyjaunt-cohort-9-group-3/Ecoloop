@@ -1,32 +1,20 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import ThemeToggle from "../components/ThemeToggle";
+import NotificationBell from "../components/NotificationBell";
+import {
+  EmptyState,
+  LoadError,
+  LoadingState,
+} from "../components/AsyncState";
 import { useAuth } from "../context/AuthContext";
 import { apiRequest } from "../services/api";
 import { logoIcon } from "../assets/icons";
 import mapImg from "../assets/images/map.png";
 
-const DEFAULT_TIMELINE_STEPS = [
-  {
-    id: "accepted",
-    title: "Request Accepted",
-    subtitle: "Nov 26th, 2026. 9:00AM",
-  },
-  {
-    id: "in_progress",
-    title: "Collection in Progress",
-    subtitle: "Arriving at Your Location",
-  },
-  {
-    id: "completed",
-    title: "Collection Completed",
-    subtitle: "Awaiting Confirmation",
-  },
-];
-
 const mapStatusToStepIndex = (status = "") => {
   const normalized = String(status).toLowerCase();
   if (normalized === "collected" || normalized === "verified") return 2;
-  if (normalized === "in progress" || normalized === "in_progress") return 1;
+  if (normalized === "in progress" || normalized === "cancelled") return 1;
   return 0;
 };
 
@@ -44,22 +32,36 @@ const formatTimestamp = (value, fallback) => {
 };
 
 const buildStepsForCollection = (collection) => {
-  if (!collection) return DEFAULT_TIMELINE_STEPS;
-
   const statusLower = String(collection.status || "").toLowerCase();
   const isVerified = statusLower === "verified";
   const recordedWeight =
     collection.verifiedWeightKg ?? collection.recordedQuantityKg;
 
+  const acceptedStep = {
+    id: "accepted",
+    title: "Request Accepted",
+    subtitle: formatTimestamp(
+      collection.acceptedAt || collection.createdAt,
+      "Collection request accepted",
+    ),
+  };
+
+  if (statusLower === "cancelled") {
+    return [
+      acceptedStep,
+      {
+        id: "cancelled",
+        title: "Collection Cancelled",
+        subtitle: formatTimestamp(
+          collection.cancelledAt,
+          "The listing was returned to Active",
+        ),
+      },
+    ];
+  }
+
   return [
-    {
-      id: "accepted",
-      title: "Request Accepted",
-      subtitle: formatTimestamp(
-        collection.acceptedAt || collection.createdAt,
-        "Collection request accepted",
-      ),
-    },
+    acceptedStep,
     {
       id: "in_progress",
       title: "Collection in Progress",
@@ -79,23 +81,6 @@ const buildStepsForCollection = (collection) => {
     },
   ];
 };
-
-const MonochromeBellIcon = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-  </svg>
-);
 
 const ArrowLeftIcon = () => (
   <svg
@@ -134,68 +119,66 @@ const CollectionTracking = ({ onBack }) => {
   const { user } = useAuth();
   const [collections, setCollections] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
-  const [activeStepIndex, setActiveStepIndex] = useState(1);
+  const [listLoading, setListLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [weightInput, setWeightInput] = useState("");
   const [submittingAction, setSubmittingAction] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState("");
+  // Mirrors selectedId so a reload can keep the current selection without
+  // making loadCollections depend on (and re-run for) every selection change.
+  const selectedIdRef = useRef(null);
+
+  const applySelection = (item) => {
+    selectedIdRef.current = item?.id ?? null;
+    setSelectedId(item?.id ?? null);
+    setWeightInput(
+      item?.recordedQuantityKg ? String(item.recordedQuantityKg) : "",
+    );
+  };
 
   const loadCollections = useCallback(async () => {
-    setErrorMsg("");
     try {
       const data = await apiRequest("/collections");
-      const list = Array.isArray(data.collections)
-        ? data.collections
-        : Array.isArray(data.data)
-          ? data.data
-          : [];
+      const list = (
+        Array.isArray(data.collectionRequests) ? data.collectionRequests : []
+      ).map((item) => ({ ...item, id: item._id || item.id }));
 
-      const normalized = list.map((item) => ({
-        ...item,
-        id: item._id || item.id,
-      }));
-
-      setCollections(normalized);
-
-      if (normalized.length > 0) {
-        const current =
-          normalized.find((c) => c.id === selectedId) || normalized[0];
-        setSelectedId(current.id);
-        setActiveStepIndex(mapStatusToStepIndex(current.status));
-        if (current.recordedQuantityKg) {
-          setWeightInput(String(current.recordedQuantityKg));
-        }
-      } else {
-        setActiveStepIndex(1);
-      }
-    } catch (err) {
-      setErrorMsg(
-        err?.message || "Showing sample timeline while backend is unavailable.",
+      setCollections(list);
+      applySelection(
+        list.find((c) => c.id === selectedIdRef.current) || list[0] || null,
       );
-      setActiveStepIndex(1);
+      setLoadError("");
+    } catch (err) {
+      setLoadError(err?.message || "Could not load your collections.");
+    } finally {
+      setListLoading(false);
     }
-  }, [selectedId]);
+  }, []);
 
   useEffect(() => {
     loadCollections();
   }, [loadCollections]);
+
+  const retryCollections = () => {
+    setListLoading(true);
+    setLoadError("");
+    loadCollections();
+  };
 
   const activeCollection =
     collections.find((item) => item.id === selectedId) || null;
 
   const timelineSteps = activeCollection
     ? buildStepsForCollection(activeCollection)
-    : DEFAULT_TIMELINE_STEPS;
+    : [];
+  const activeStepIndex = mapStatusToStepIndex(activeCollection?.status);
 
   const statusNormalized = String(activeCollection?.status || "").toLowerCase();
   const roleNormalized = String(user?.role || "").toLowerCase();
 
   const handleSelectCollection = (item) => {
-    setSelectedId(item.id);
-    setActiveStepIndex(mapStatusToStepIndex(item.status));
-    setWeightInput(
-      item.recordedQuantityKg ? String(item.recordedQuantityKg) : "",
-    );
+    applySelection(item);
     setErrorMsg("");
     setFeedbackMsg("");
   };
@@ -317,13 +300,7 @@ const CollectionTracking = ({ onBack }) => {
         <div className="supplier-header__actions">
           <ThemeToggle />
 
-          <button
-            type="button"
-            className="supplier-icon-btn available-bell-btn"
-            aria-label="Notifications"
-          >
-            <MonochromeBellIcon />
-          </button>
+          <NotificationBell className="supplier-icon-btn available-bell-btn" />
         </div>
       </div>
 
@@ -358,10 +335,10 @@ const CollectionTracking = ({ onBack }) => {
               >
                 {collections.map((item, idx) => (
                   <option key={item.id} value={item.id}>
-                    {item.listing?.materialLabel ||
-                      item.materialLabel ||
-                      `Collection #${idx + 1}`}{" "}
-                    ({item.status || "Accepted"})
+                    {[item.listing?.listingCode, item.listing?.materialLabel]
+                      .filter(Boolean)
+                      .join(" · ") || `Collection #${idx + 1}`}{" "}
+                    ({item.status})
                   </option>
                 ))}
               </select>
@@ -381,8 +358,23 @@ const CollectionTracking = ({ onBack }) => {
           </p>
         )}
 
+        {listLoading && <LoadingState label="Loading your collections…" />}
+
+        {!listLoading && loadError && (
+          <LoadError message={loadError} onRetry={retryCollections} />
+        )}
+
+        {!listLoading && !loadError && !activeCollection && (
+          <EmptyState>
+            {roleNormalized === "collector"
+              ? "You have no collections yet. Accept an available listing to start one."
+              : "No collections yet. They appear here once a collector accepts one of your listings."}
+          </EmptyState>
+        )}
+
+        {!listLoading && activeCollection && (
         <div className="tracking-panel__body">
-          {/* Left 3-Step Vertical Timeline */}
+          {/* Left Vertical Timeline */}
           <div>
             <ol className="tracking-timeline">
               {timelineSteps.map((step, index) => {
@@ -390,18 +382,7 @@ const CollectionTracking = ({ onBack }) => {
                 const isLast = index === timelineSteps.length - 1;
 
                 return (
-                  <li
-                    key={step.id}
-                    className="tracking-step"
-                    onClick={() => {
-                      if (!activeCollection) setActiveStepIndex(index);
-                    }}
-                    title={
-                      activeCollection
-                        ? step.title
-                        : "Click to preview status stage"
-                    }
-                  >
+                  <li key={step.id} className="tracking-step" title={step.title}>
                     <div className="tracking-step__marker-col">
                       <span
                         className={`tracking-step__dot ${
@@ -509,15 +490,12 @@ const CollectionTracking = ({ onBack }) => {
             )}
           </div>
 
-          {/* Right Illustrated Tracking Graphic */}
+          {/* Right Illustrated Tracking Graphic (decorative) */}
           <div className="tracking-map-wrap">
-            <img
-              src={mapImg}
-              alt="Waste collection pickup route map"
-              className="tracking-map-img"
-            />
+            <img src={mapImg} alt="" aria-hidden="true" className="tracking-map-img" />
           </div>
         </div>
+        )}
       </section>
     </div>
   );

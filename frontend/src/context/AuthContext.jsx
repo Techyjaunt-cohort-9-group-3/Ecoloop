@@ -104,6 +104,22 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
+  // Adopt a JWT issued outside the login form (e.g. the Google OAuth redirect).
+  const loginWithToken = async (nextToken) => {
+    setToken(nextToken);
+    try {
+      const data = await apiRequest("/auth/me");
+      setAuthToken(nextToken);
+      setUser(data.user);
+      return data;
+    } catch (err) {
+      setToken(null);
+      setAuthToken(null);
+      setUser(null);
+      throw err;
+    }
+  };
+
   const logout = async () => {
     try {
       await apiRequest("/auth/logout", { method: "POST" });
@@ -125,6 +141,7 @@ export const AuthProvider = ({ children }) => {
         loading,
         isAuthenticated: Boolean(user && token),
         login,
+        loginWithToken,
         register,
         selectRole,
         updateProfile,

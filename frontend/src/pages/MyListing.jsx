@@ -1,62 +1,18 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import ThemeToggle from "../components/ThemeToggle";
+import NotificationBell from "../components/NotificationBell";
+import {
+  EmptyState,
+  LoadError,
+  LoadingState,
+} from "../components/AsyncState";
 import { apiRequest } from "../services/api";
 import { logoIcon, arrowRightIcon } from "../assets/icons";
 import plasticBottlesImg from "../assets/images/plastic-bottles.png";
 import cardboardBoxesImg from "../assets/images/cardboard-boxes.png";
 import aluminumCansImg from "../assets/images/aluminum-cans.png";
 
-const FALLBACK_LISTINGS = [
-  {
-    id: "LST-001",
-    apiId: "LST-001",
-    status: "Pending",
-    price: "₦ 17,500",
-    rawPrice: 17500,
-    title: "Plastic Bottles 50KG",
-    location: "Ikeja, Lagos",
-    date: "Dec 10, 2026",
-    rawDate: "2026-12-10",
-    quantityKg: 50,
-    image: plasticBottlesImg,
-    description:
-      "Sorted clear PET water and beverage bottles, rinsed, compressed, and packed in 4 large sacks ready for collector verification.",
-    theme: "pending",
-  },
-  {
-    id: "LST-002",
-    apiId: "LST-002",
-    status: "Completed",
-    price: "₦ 4,500",
-    rawPrice: 4500,
-    title: "Cardboard Boxes 30KG",
-    location: "Maitama, Abuja",
-    date: "Dec 03, 2026",
-    rawDate: "2026-12-03",
-    quantityKg: 30,
-    image: cardboardBoxesImg,
-    description:
-      "Flattened dry corrugated carton boxes bundled and weighed at drop-off.",
-    theme: "completed",
-  },
-  {
-    id: "LST-003",
-    apiId: "LST-003",
-    status: "Active",
-    price: "₦ 24,000",
-    rawPrice: 24000,
-    title: "Aluminum Cans 20KG",
-    location: "Eleme, Port-Harcourt",
-    date: "Dec 08, 2026",
-    rawDate: "2026-12-08",
-    quantityKg: 20,
-    image: aluminumCansImg,
-    description:
-      "Clean crushed aluminium drink cans eligible for doorstep pickup (20kg+).",
-    theme: "active",
-  },
-];
-
+// Stock photo per material, used when a listing has no uploaded image.
 const getFallbackImageByMaterial = (raw = "") => {
   const value = String(raw).toLowerCase();
   if (value.includes("cardboard")) return cardboardBoxesImg;
@@ -115,27 +71,13 @@ const normalizeListing = (raw) => {
   };
 };
 
-const MonochromeBellIcon = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-  </svg>
-);
-
 const MyListing = () => {
   const [activeFilter, setActiveFilter] = useState("All");
-  const [listings, setListings] = useState(FALLBACK_LISTINGS);
+  const [listings, setListings] = useState([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [serverCounts, setServerCounts] = useState(null);
+  const latestRequest = useRef(0);
   const [selectedListing, setSelectedListing] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -149,7 +91,8 @@ const MyListing = () => {
   const [statusNotice, setStatusNotice] = useState("");
 
   const fetchListings = useCallback(async (filterKey) => {
-    setErrorMsg("");
+    // Ignore responses that arrive after a newer request (fast tab switching).
+    const requestId = ++latestRequest.current;
     const query =
       filterKey && filterKey !== "All"
         ? `?status=${encodeURIComponent(filterKey)}`
@@ -157,28 +100,17 @@ const MyListing = () => {
 
     try {
       const data = await apiRequest(`/listings/my${query}`);
-      const items = Array.isArray(data.listings)
-        ? data.listings
-        : Array.isArray(data.data)
-          ? data.data
-          : [];
+      if (requestId !== latestRequest.current) return;
 
+      const items = Array.isArray(data.listings) ? data.listings : [];
       setListings(items.map(normalizeListing));
-
-      if (data.counts) {
-        setServerCounts(data.counts);
-      }
+      setServerCounts(data.counts || null);
+      setLoadError("");
     } catch (err) {
-      setErrorMsg(
-        err?.message || "Showing sample listings while backend is unavailable.",
-      );
-      if (filterKey === "All") {
-        setListings(FALLBACK_LISTINGS);
-      } else {
-        setListings(
-          FALLBACK_LISTINGS.filter((item) => item.status === filterKey),
-        );
-      }
+      if (requestId !== latestRequest.current) return;
+      setLoadError(err?.message || "Could not load your listings.");
+    } finally {
+      if (requestId === latestRequest.current) setListLoading(false);
     }
   }, []);
 
@@ -186,28 +118,23 @@ const MyListing = () => {
     fetchListings(activeFilter);
   }, [activeFilter, fetchListings]);
 
-  const counts = {
-    All: serverCounts?.All ?? serverCounts?.all ?? listings.length,
-    Active:
-      serverCounts?.Active ??
-      serverCounts?.active ??
-      listings.filter((item) => item.status === "Active").length,
-    Pending:
-      serverCounts?.Pending ??
-      serverCounts?.pending ??
-      listings.filter((item) => item.status === "Pending").length,
-    Completed:
-      serverCounts?.Completed ??
-      serverCounts?.completed ??
-      listings.filter((item) => item.status === "Completed").length,
+  const selectFilter = (key) => {
+    if (key === activeFilter) return;
+    setListLoading(true);
+    setLoadError("");
+    setActiveFilter(key);
   };
 
-  const tabs = [
-    { key: "All", label: `All (${counts.All})` },
-    { key: "Active", label: `Active (${counts.Active})` },
-    { key: "Pending", label: `Pending (${counts.Pending})` },
-    { key: "Completed", label: `Completed (${counts.Completed})` },
-  ];
+  const retryListings = () => {
+    setListLoading(true);
+    setLoadError("");
+    fetchListings(activeFilter);
+  };
+
+  const tabs = ["All", "Active", "Pending", "Completed"].map((key) => ({
+    key,
+    label: serverCounts ? `${key} (${serverCounts[key] ?? 0})` : key,
+  }));
 
   const openModalForListing = (item) => {
     setSelectedListing(item);
@@ -317,13 +244,7 @@ const MyListing = () => {
         <div className="supplier-header__actions">
           <ThemeToggle />
 
-          <button
-            type="button"
-            className="supplier-icon-btn"
-            aria-label="Notifications"
-          >
-            <MonochromeBellIcon />
-          </button>
+          <NotificationBell />
         </div>
       </div>
 
@@ -358,7 +279,7 @@ const MyListing = () => {
               className={`my-listing-tab ${
                 isActive ? "my-listing-tab--active" : ""
               }`}
-              onClick={() => setActiveFilter(tab.key)}
+              onClick={() => selectFilter(tab.key)}
             >
               {tab.label}
             </button>
@@ -367,8 +288,26 @@ const MyListing = () => {
       </div>
 
       {/* Listing Rows */}
-      <section className="my-listing-stack" aria-label="Waste listings">
-        {listings.map((item) => (
+      <section
+        className="my-listing-stack"
+        aria-label="Waste listings"
+        aria-busy={listLoading}
+      >
+        {listLoading && <LoadingState label="Loading your listings…" />}
+
+        {!listLoading && loadError && (
+          <LoadError message={loadError} onRetry={retryListings} />
+        )}
+
+        {!listLoading && !loadError && listings.length === 0 && (
+          <EmptyState>
+            {activeFilter === "All"
+              ? "You haven't created any listings yet."
+              : `You have no ${activeFilter.toLowerCase()} listings.`}
+          </EmptyState>
+        )}
+
+        {!listLoading && !loadError && listings.map((item) => (
           <article key={item.apiId} className="my-listing-card">
             <div className="my-listing-card__left">
               <div

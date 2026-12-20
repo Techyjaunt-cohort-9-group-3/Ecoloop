@@ -4,10 +4,12 @@ import { useAuth } from "../context/AuthContext";
 import {
   supplierLeafIcon,
   collectorTruckIcon,
+  recyclerIcon,
   arrowRightIcon,
 } from "../assets/icons";
 import "../styles/auth-landing.css";
 import LoopWatermarkBg from "../components/LoopWatermarkBg";
+import { getRoleDashboardPath } from "../utils/roleRoutes";
 
 const ROLE_OPTIONS = [
   {
@@ -16,17 +18,22 @@ const ROLE_OPTIONS = [
     title: "Supplier",
     description: "List your recycle waste and connect with collectors",
     icon: supplierLeafIcon,
-    route: "/supplier/dashboard",
   },
   {
-    id: "collector_recycler",
+    id: "collector",
     apiRole: "collector",
-    title: "Collector / Recycler",
+    title: "Collector",
     description: "Find and collect recyclable materials",
     icon: collectorTruckIcon,
-    route: "/collector/dashboard",
   },
-];
+  {
+    id: "recycler",
+    apiRole: "recycler",
+    title: "Recycler",
+    description: "Access verified materials for processing",
+    icon: recyclerIcon,
+  },
+].map((option) => ({ ...option, route: getRoleDashboardPath(option.apiRole) }));
 
 const RoleSelectPage = () => {
   const [selectedRole, setSelectedRole] = useState(null);

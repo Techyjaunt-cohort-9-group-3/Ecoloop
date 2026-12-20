@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import EcoLoopDiagram from "../components/EcoLoopDiagram";
 import SupplierSidebar, {
   DEFAULT_SIDEBAR_ITEMS,
 } from "../components/SupplierSidebar";
 import ThemeToggle from "../components/ThemeToggle";
+import NotificationBell from "../components/NotificationBell";
 import AvailableListings from "./AvailableListings";
-import CreateWasteListing from "./CreateWasteListing";
 import CollectionTracking from "./CollectionTracking";
 import Rewards from "./Rewards";
+import SettingsPage from "./SettingsPage";
+import { LoadError, Skeleton } from "../components/AsyncState";
 import { useAuth } from "../context/AuthContext";
 import { apiRequest } from "../services/api";
 import {
@@ -28,102 +30,72 @@ import "../styles/supplier.css";
 const COLLECTOR_NAV_ITEMS = [
   DEFAULT_SIDEBAR_ITEMS[0], // Dashboard
   { id: "available-listings", label: "Available listings", icon: listIcon },
-  DEFAULT_SIDEBAR_ITEMS[1], // Create listing
   DEFAULT_SIDEBAR_ITEMS[3], // Collection requests
   DEFAULT_SIDEBAR_ITEMS[4], // Rewards
 ];
 
-const INITIAL_COLLECTOR_STATS = {
-  availableListingsCount: 15,
-  completedPickups: 10,
-  activePickups: 5,
-  totalCollectedKg: 1200,
-};
-
-const MonochromeBellIcon = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-  </svg>
-);
-
 const CollectorDashboard = () => {
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [dashboardStats, setDashboardStats] = useState(INITIAL_COLLECTOR_STATS);
+  const [dashboardStats, setDashboardStats] = useState(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState("");
   const navigate = useNavigate();
   const { user, logout } = useAuth();
 
-  useEffect(() => {
-    let isMounted = true;
-
-    const loadCollectorDashboard = async () => {
-      try {
-        const data = await apiRequest("/dashboard/collector");
-        if (!isMounted || !data) return;
-
-        const source = data.stats || data.data || data;
-
-        setDashboardStats({
-          availableListingsCount:
-            source.availableListingsCount ??
-            INITIAL_COLLECTOR_STATS.availableListingsCount,
-          completedPickups:
-            source.completedPickups ?? INITIAL_COLLECTOR_STATS.completedPickups,
-          activePickups:
-            source.activePickups ?? INITIAL_COLLECTOR_STATS.activePickups,
-          totalCollectedKg:
-            source.totalCollectedKg ?? INITIAL_COLLECTOR_STATS.totalCollectedKg,
-        });
-      } catch {
-        // Keep fallback values if backend isn't reachable yet
-      }
-    };
-
-    loadCollectorDashboard();
-
-    return () => {
-      isMounted = false;
-    };
+  const loadCollectorDashboard = useCallback(async () => {
+    try {
+      const data = await apiRequest("/dashboard/collector");
+      setDashboardStats(data.stats || null);
+      setStatsError("");
+    } catch (err) {
+      setStatsError(err?.message || "Could not load your dashboard.");
+    } finally {
+      setStatsLoading(false);
+    }
   }, []);
+
+  // Load on mount and refresh whenever the user returns to the dashboard tab.
+  useEffect(() => {
+    if (activeTab === "dashboard") loadCollectorDashboard();
+  }, [activeTab, loadCollectorDashboard]);
+
+  const retryStats = () => {
+    setStatsLoading(true);
+    setStatsError("");
+    loadCollectorDashboard();
+  };
+
+  const statValue = (key) =>
+    dashboardStats ? String(dashboardStats[key] ?? 0) : "—";
 
   const collectorStats = [
     {
       id: "saved",
-      value: String(dashboardStats.availableListingsCount),
+      value: statValue("availableListingsCount"),
       label: "Available Listings",
       icon: leafIcon,
     },
     {
       id: "completed",
-      value: String(dashboardStats.completedPickups),
+      value: statValue("completedPickups"),
       label: "Completed Collection",
       icon: checkIcon,
     },
     {
       id: "pending",
-      value: String(dashboardStats.activePickups),
+      value: statValue("activePickups"),
       label: "Active Pickups",
       icon: clockIcon,
     },
     {
       id: "points",
-      value: String(dashboardStats.totalCollectedKg),
+      value: statValue("totalCollectedKg"),
       label: "Total Collected (KG)",
       icon: starIcon,
     },
   ];
 
-  const displayName = user?.fullName?.trim() || "Precious";
+  const displayName = user?.fullName?.trim() || "";
 
   const handleLogout = async () => {
     await logout();
@@ -139,59 +111,12 @@ const CollectorDashboard = () => {
       return <CollectionTracking onBack={() => setActiveTab("dashboard")} />;
     }
 
-    if (activeTab === "create-listing") {
-      return (
-        <CreateWasteListing
-          onBackToDashboard={() => setActiveTab("dashboard")}
-        />
-      );
-    }
-
     if (activeTab === "rewards") {
-      return (
-        <Rewards
-          points={dashboardStats.totalCollectedKg}
-          onBack={() => setActiveTab("dashboard")}
-        />
-      );
+      return <Rewards onBack={() => setActiveTab("dashboard")} />;
     }
 
-    if (activeTab !== "dashboard") {
-      return (
-        <div className="supplier-content">
-          <div className="supplier-topbar">
-            <div className="supplier-topbar__left">
-              <div className="eyebrow-pill supplier-pill">
-                <span className="eyebrow-pill__dot" />
-                <span>COLLECTOR / RECYCLER WORKSPACE</span>
-              </div>
-            </div>
-            <div className="supplier-header__actions">
-              <ThemeToggle />
-            </div>
-          </div>
-
-          <header className="supplier-welcome">
-            <h1
-              className="supplier-header__title"
-              style={{ textTransform: "capitalize" }}
-            >
-              {activeTab.replace("-", " ")}
-            </h1>
-            <p className="supplier-header__subtitle">
-              This section is coming next.
-            </p>
-          </header>
-
-          <button
-            type="button"
-            className="btn btn--green-pill"
-            onClick={() => setActiveTab("dashboard")}
-          >
-            Back to Dashboard
-          </button>
-        </div>
-      );
+    if (activeTab === "settings") {
+      return <SettingsPage onBack={() => setActiveTab("dashboard")} />;
     }
 
     return (
@@ -209,29 +134,25 @@ const CollectorDashboard = () => {
 
             <div className="eyebrow-pill supplier-pill">
               <span className="eyebrow-pill__dot" />
-              <span>COLLECTOR / RECYCLER WORKSPACE</span>
+              <span>COLLECTOR WORKSPACE</span>
             </div>
           </div>
 
           <div className="supplier-header__actions">
             <ThemeToggle />
 
-            <button
-              type="button"
-              className="supplier-icon-btn"
-              aria-label="Notifications"
-            >
-              <MonochromeBellIcon />
-            </button>
+            <NotificationBell />
 
             <button
               type="button"
               className="supplier-profile-pill"
-              aria-label="Profile menu"
+              aria-label="Open account settings"
+              title="Account settings"
+              onClick={() => setActiveTab("settings")}
             >
               <img
                 src={profileAvatarIcon}
-                alt={`${displayName} avatar`}
+                alt={displayName ? `${displayName} avatar` : "Profile avatar"}
                 className="supplier-profile-pill__avatar"
               />
               <img
@@ -246,7 +167,9 @@ const CollectorDashboard = () => {
 
         <header className="supplier-welcome">
           <h1 className="supplier-header__title">
-            <span>Welcome back, {displayName}!</span>
+            <span>
+              {displayName ? `Welcome back, ${displayName}!` : "Welcome back!"}
+            </span>
             <img
               src={wavingHandIcon}
               alt=""
@@ -264,8 +187,16 @@ const CollectorDashboard = () => {
           <span className="process-divider__accent" />
         </div>
 
-        <section className="supplier-overview" aria-label="Overview metrics">
+        <section
+          className="supplier-overview"
+          aria-label="Overview metrics"
+          aria-busy={statsLoading}
+        >
           <h2 className="supplier-section-title">Overview</h2>
+
+          {statsError && (
+            <LoadError message={statsError} onRetry={retryStats} />
+          )}
 
           <div className="supplier-stats-grid">
             {collectorStats.map((stat) => (
@@ -278,7 +209,9 @@ const CollectorDashboard = () => {
                     className="stat-card__icon"
                   />
                 </div>
-                <p className="stat-card__value">{stat.value}</p>
+                <p className="stat-card__value">
+                  {statsLoading ? <Skeleton /> : stat.value}
+                </p>
                 <p className="stat-card__label">{stat.label}</p>
               </article>
             ))}

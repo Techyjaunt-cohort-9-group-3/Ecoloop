@@ -1,12 +1,15 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import EcoLoopDiagram from "../components/EcoLoopDiagram";
 import SupplierSidebar from "../components/SupplierSidebar";
 import ThemeToggle from "../components/ThemeToggle";
+import NotificationBell from "../components/NotificationBell";
 import CreateWasteListing from "./CreateWasteListing";
 import MyListing from "./MyListing";
 import CollectionTracking from "./CollectionTracking";
 import Rewards from "./Rewards";
+import SettingsPage from "./SettingsPage";
+import { LoadError, Skeleton } from "../components/AsyncState";
 import { useAuth } from "../context/AuthContext";
 import { apiRequest } from "../services/api";
 import {
@@ -22,94 +25,69 @@ import {
 } from "../assets/icons";
 import "../styles/supplier.css";
 
-const INITIAL_STATS = {
-  totalListings: 12,
-  pendingListings: 5,
-  completedListings: 5,
-  pointsBalance: 850,
-};
-
-const MonochromeBellIcon = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-  </svg>
-);
-
 const SupplierDashboard = () => {
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [dashboardStats, setDashboardStats] = useState(INITIAL_STATS);
+  const [dashboardStats, setDashboardStats] = useState(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState("");
   const navigate = useNavigate();
   const { user, logout } = useAuth();
 
-  useEffect(() => {
-    let isMounted = true;
-
-    const loadSupplierDashboard = async () => {
-      try {
-        const data = await apiRequest("/dashboard/supplier");
-        if (!isMounted || !data?.stats) return;
-
-        setDashboardStats({
-          totalListings:
-            data.stats.totalListings ?? INITIAL_STATS.totalListings,
-          pendingListings:
-            data.stats.pendingListings ?? INITIAL_STATS.pendingListings,
-          completedListings:
-            data.stats.completedListings ?? INITIAL_STATS.completedListings,
-          pointsBalance:
-            data.stats.pointsBalance ?? INITIAL_STATS.pointsBalance,
-        });
-      } catch {
-        // Keep fallback values if backend isn't reachable yet
-      }
-    };
-
-    loadSupplierDashboard();
-
-    return () => {
-      isMounted = false;
-    };
+  const loadSupplierDashboard = useCallback(async () => {
+    try {
+      const data = await apiRequest("/dashboard/supplier");
+      setDashboardStats(data.stats || null);
+      setStatsError("");
+    } catch (err) {
+      setStatsError(err?.message || "Could not load your dashboard.");
+    } finally {
+      setStatsLoading(false);
+    }
   }, []);
+
+  // Load on mount and refresh (in the background) whenever the user returns
+  // to the dashboard tab, e.g. after creating a listing.
+  useEffect(() => {
+    if (activeTab === "dashboard") loadSupplierDashboard();
+  }, [activeTab, loadSupplierDashboard]);
+
+  const retryStats = () => {
+    setStatsLoading(true);
+    setStatsError("");
+    loadSupplierDashboard();
+  };
+
+  const statValue = (key) =>
+    dashboardStats ? String(dashboardStats[key] ?? 0) : "—";
 
   const overviewStats = [
     {
       id: "total",
-      value: String(dashboardStats.totalListings),
+      value: statValue("totalListings"),
       label: "Total listing",
       icon: leafIcon,
     },
     {
       id: "pending",
-      value: String(dashboardStats.pendingListings),
+      value: statValue("pendingListings"),
       label: "Pending collection",
       icon: clockIcon,
     },
     {
       id: "completed",
-      value: String(dashboardStats.completedListings),
+      value: statValue("completedListings"),
       label: "Completed",
       icon: checkIcon,
     },
     {
       id: "points",
-      value: String(dashboardStats.pointsBalance),
+      value: statValue("pointsBalance"),
       label: "Points",
       icon: starIcon,
     },
   ];
 
-  const displayName = user?.fullName?.trim() || "Adebola";
+  const displayName = user?.fullName?.trim() || "";
 
   const handleLogout = async () => {
     await logout();
@@ -134,12 +112,11 @@ const SupplierDashboard = () => {
     }
 
     if (activeTab === "rewards") {
-      return (
-        <Rewards
-          points={dashboardStats.pointsBalance}
-          onBack={() => setActiveTab("dashboard")}
-        />
-      );
+      return <Rewards onBack={() => setActiveTab("dashboard")} />;
+    }
+
+    if (activeTab === "settings") {
+      return <SettingsPage onBack={() => setActiveTab("dashboard")} />;
     }
 
     return (
@@ -165,22 +142,18 @@ const SupplierDashboard = () => {
           <div className="supplier-header__actions">
             <ThemeToggle />
 
-            <button
-              type="button"
-              className="supplier-icon-btn"
-              aria-label="Notifications"
-            >
-              <MonochromeBellIcon />
-            </button>
+            <NotificationBell />
 
             <button
               type="button"
               className="supplier-profile-pill"
-              aria-label="Profile menu"
+              aria-label="Open account settings"
+              title="Account settings"
+              onClick={() => setActiveTab("settings")}
             >
               <img
                 src={profileAvatarIcon}
-                alt={`${displayName} avatar`}
+                alt={displayName ? `${displayName} avatar` : "Profile avatar"}
                 className="supplier-profile-pill__avatar"
               />
               <img
@@ -196,7 +169,9 @@ const SupplierDashboard = () => {
         {/* Welcome Heading directly underneath SUPPLIER WORKSPACE */}
         <header className="supplier-welcome">
           <h1 className="supplier-header__title">
-            <span>Welcome back, {displayName}!</span>
+            <span>
+              {displayName ? `Welcome back, ${displayName}!` : "Welcome back!"}
+            </span>
             <img
               src={wavingHandIcon}
               alt=""
@@ -215,8 +190,16 @@ const SupplierDashboard = () => {
         </div>
 
         {/* Overview Cards */}
-        <section className="supplier-overview" aria-label="Overview metrics">
+        <section
+          className="supplier-overview"
+          aria-label="Overview metrics"
+          aria-busy={statsLoading}
+        >
           <h2 className="supplier-section-title">Overview</h2>
+
+          {statsError && (
+            <LoadError message={statsError} onRetry={retryStats} />
+          )}
 
           <div className="supplier-stats-grid">
             {overviewStats.map((stat) => (
@@ -229,7 +212,9 @@ const SupplierDashboard = () => {
                     className="stat-card__icon"
                   />
                 </div>
-                <p className="stat-card__value">{stat.value}</p>
+                <p className="stat-card__value">
+                  {statsLoading ? <Skeleton /> : stat.value}
+                </p>
                 <p className="stat-card__label">{stat.label}</p>
               </article>
             ))}
