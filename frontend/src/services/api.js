@@ -1,18 +1,8 @@
-// Public deployment by default; override with VITE_API_URL (see .env.example),
-// e.g. http://localhost:3000/api/v1 to work against a local backend.
-const DEFAULT_API_URL = "https://ecoloop-s7zv.onrender.com/api/v1";
-
-const CONFIGURED_API_URL = (
-  import.meta.env.VITE_API_URL || DEFAULT_API_URL
-).replace(/\/+$/, "");
-
-// In `vite` dev, requests go to /api/... on the dev server, which proxies them
-// to CONFIGURED_API_URL (see vite.config.js), so there is no CORS in local
-// development. Production builds call the API directly; the backend must list
-// the site's origin in CLIENT_URL.
-export const API_BASE_URL = import.meta.env.DEV
-  ? new URL(CONFIGURED_API_URL, window.location.origin).pathname.replace(/\/+$/, "")
-  : CONFIGURED_API_URL;
+// The app always calls the API on its own origin. That path is proxied to the
+// real API by the Vite dev server and `vite preview` (vite.config.js, target:
+// VITE_API_URL) and by Vercel in production (vercel.json), so the browser never
+// makes a cross-origin request and CORS can't block it.
+export const API_BASE_URL = "/api/v1";
 
 const BASE_URL = API_BASE_URL;
 

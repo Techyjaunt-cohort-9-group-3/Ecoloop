@@ -332,7 +332,7 @@ Requests from any other origin get no CORS headers (the browser blocks them), an
 
 Credentialed CORS requests are enabled, and browsers may cache a preflight for 24 hours.
 
-In local development the frontend doesn't need CORS at all: `vite` proxies `/api` to the API (see `frontend/vite.config.js`).
+The EcoLoop frontend doesn't rely on CORS: it calls `/api/v1` on its own origin, and `vite` / `vite preview` (`frontend/vite.config.js`) and Vercel (`frontend/vercel.json`) proxy that path to the API. The rules above matter for any other client that calls the API from a browser.
 
 ## Database Setup
 
