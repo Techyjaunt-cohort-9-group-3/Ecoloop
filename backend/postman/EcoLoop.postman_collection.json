@@ -1,0 +1,3931 @@
+{
+  "info": {
+    "_postman_id": "288f2b8c-de91-422e-a0a1-c7fd26f06726",
+    "name": "EcoLoop API",
+    "description": "REST API for EcoLoop, a circular-waste marketplace linking **suppliers**, **collectors**, **recyclers**, and **admins**.\n\n## Quick start\n1. Start the backend (`npm run dev` in `backend/`) with MongoDB and `JWT_SECRET` configured.\n2. Import this collection and an environment: `EcoLoop.local` (http://localhost:3000) or `EcoLoop.production` (https://ecoloop-s7zv.onrender.com). Then select it.\n3. Run folders 0–9 top to bottom (Collection Runner or `newman`). Each request saves the tokens and IDs the next ones need. Folder 10 is manual.\n\nTokens expire after `JWT_EXPIRES_IN` (default **1h**), or `JWT_REMEMBER_EXPIRES_IN` (default 7d) with `rememberMe: true`. Re-run the Login requests to refresh them.\n\n> Running the full collection **creates real test users, listings, and reward transactions** (emails ending in `@ecoloop.test`) in whichever database the environment points to. On production, the Render free tier may take ~30–60 s to wake up for the first request.\n\n## Auth\nProtected routes need `Authorization: Bearer <jwt>`. Folders and requests already set the right role token (`{{supplierToken}}`, `{{collectorToken}}`, `{{recyclerToken}}`, `{{adminToken}}`).\n\n**Admin:** the API cannot create admins. Register a user, set `role: \"admin\"` on it in MongoDB, and put its credentials in `adminEmail` / `adminPassword` in the environment. Without that, the **7. Admin** folder returns 401.\n\n## Data lifecycle\nSupplier creates an `Active` listing → collector accepts (listing `Pending`, collection `Accepted`) → `In Progress` → `Collected` → supplier/admin verifies (collection `Verified`, listing `Completed`, points credited) → recyclers see the verified batch and register interest.\n\n## Server configuration that affects the frontend\n- `CLIENT_URL`: comma-separated frontend origins allowed by CORS. The **first** origin is also where Google sign-in returns users (`/auth/callback`) and where password-reset email links point (`/reset-password`).\n- `GOOGLE_REDIRECT_URI`: must be an absolute URL registered in Google Cloud Console. See **10. Manual → Start Google OAuth**, whose tests flag an invalid value.\n- `SMTP_*` / `EMAIL_FROM`: required for Forgot Password emails.\n\n## Errors\nEvery error has the shape `{ \"success\": false, \"message\": \"...\" }`. Common codes: 400 validation, 401 missing/invalid token, 403 wrong role or deactivated account, 404 not found, 409 duplicate or listing already taken.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "item": [
+    {
+      "name": "0. Health & Public",
+      "description": "Unauthenticated endpoints.",
+      "item": [
+        {
+          "name": "API Info",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": []
+            },
+            "description": "Returns the API name, version and the health endpoint path."
+          },
+          "response": []
+        },
+        {
+          "name": "Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "pm.test(\"Database is connected\", () => pm.expect(pm.response.json().database).to.eql(\"connected\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health"
+              ]
+            },
+            "description": "Server status plus MongoDB connection state (`connected`, `connecting`, `disconnecting`, `disconnected`)."
+          },
+          "response": []
+        },
+        {
+          "name": "List Materials",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/materials",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "materials"
+              ]
+            },
+            "description": "Material catalogue (`pet`, `cans`, `light-alu`, `cardboard`) with points per kg and price per kg in Naira, plus `pickupMinKg` (listings of 20 kg or more use `pickup`; smaller ones use `dropoff`)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "1. Auth",
+      "description": "Registration, login, and profile. Register/Login responses store the JWT in a role-specific collection variable (`supplierToken`, `collectorToken`, `recyclerToken`, `adminToken`) used by the rest of the collection.\n\nPublic roles: `supplier`, `collector`, `recycler`. `admin` cannot be chosen through the API.",
+      "item": [
+        {
+          "name": "Register Supplier",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Fresh address on every run so the collection can be re-run without 409s.",
+                  "pm.collectionVariables.set(\"supplierEmail\", `supplier.${Date.now()}@ecoloop.test`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.token); if (v !== undefined && v !== null) pm.collectionVariables.set(\"supplierToken\", v); }",
+                  "{ const v = (json.user && json.user.id); if (v !== undefined && v !== null) pm.collectionVariables.set(\"supplierId\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Ada Supplier\",\n  \"email\": \"{{supplierEmail}}\",\n  \"password\": \"{{password}}\",\n  \"role\": \"supplier\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Body: `fullName` (2–100 chars), `email`, `password` (min 6 chars) are required. `role` is optional (one of `supplier`, `collector`, `recycler`). `rememberMe: true` issues a longer-lived token (`JWT_REMEMBER_EXPIRES_IN`).\n\nA pre-request script generates a unique email each run."
+          },
+          "response": []
+        },
+        {
+          "name": "Register Collector",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Fresh address on every run so the collection can be re-run without 409s.",
+                  "pm.collectionVariables.set(\"collectorEmail\", `collector.${Date.now()}@ecoloop.test`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.token); if (v !== undefined && v !== null) pm.collectionVariables.set(\"collectorToken\", v); }",
+                  "{ const v = (json.user && json.user.id); if (v !== undefined && v !== null) pm.collectionVariables.set(\"collectorId\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Chidi Collector\",\n  \"email\": \"{{collectorEmail}}\",\n  \"password\": \"{{password}}\",\n  \"role\": \"collector\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Register Recycler",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Fresh address on every run so the collection can be re-run without 409s.",
+                  "pm.collectionVariables.set(\"recyclerEmail\", `recycler.${Date.now()}@ecoloop.test`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.token); if (v !== undefined && v !== null) pm.collectionVariables.set(\"recyclerToken\", v); }",
+                  "{ const v = (json.user && json.user.id); if (v !== undefined && v !== null) pm.collectionVariables.set(\"recyclerId\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Remi Recycler\",\n  \"email\": \"{{recyclerEmail}}\",\n  \"password\": \"{{password}}\",\n  \"role\": \"recycler\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Register Without Role",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Fresh address on every run so the collection can be re-run without 409s.",
+                  "pm.collectionVariables.set(\"newUserEmail\", `newuser.${Date.now()}@ecoloop.test`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.token); if (v !== undefined && v !== null) pm.collectionVariables.set(\"newUserToken\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Nora Newuser\",\n  \"email\": \"{{newUserEmail}}\",\n  \"password\": \"{{password}}\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Registers a user with `role: null`. Role-restricted routes return 403 until the user calls **Select Role**."
+          },
+          "response": []
+        },
+        {
+          "name": "Select Role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{newUserToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"collector\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/role",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "role"
+              ]
+            },
+            "description": "Sets the role for the authenticated user. `role` must be `supplier`, `collector`, or `recycler`."
+          },
+          "response": []
+        },
+        {
+          "name": "Login Supplier",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.token); if (v !== undefined && v !== null) pm.collectionVariables.set(\"supplierToken\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{supplierEmail}}\",\n  \"password\": \"{{password}}\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Body: `email`, `password`, optional `rememberMe`. Returns 401 on bad credentials and 403 for deactivated accounts."
+          },
+          "response": []
+        },
+        {
+          "name": "Login Collector",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.token); if (v !== undefined && v !== null) pm.collectionVariables.set(\"collectorToken\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{collectorEmail}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Login Recycler",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.token); if (v !== undefined && v !== null) pm.collectionVariables.set(\"recyclerToken\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{recyclerEmail}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Login Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.token); if (v !== undefined && v !== null) pm.collectionVariables.set(\"adminToken\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "The API cannot create admins. Create a user, set its `role` to `\"admin\"` directly in MongoDB, then put its credentials in the `adminEmail` / `adminPassword` environment variables."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Current User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Returns the authenticated user's public profile."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Ada Supplier\",\n  \"phone\": \"+2348012345678\",\n  \"location\": \"Yaba, Lagos\",\n  \"notificationsEnabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "profile"
+              ]
+            },
+            "description": "All fields optional: `fullName`, `phone`, `location`, `notificationsEnabled` (boolean)."
+          },
+          "response": []
+        },
+        {
+          "name": "Change Password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"{{password}}\",\n  \"newPassword\": \"{{newPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "password"
+              ]
+            },
+            "description": "Body: `newPassword` (min 6 chars) and `currentPassword`. `currentPassword` is required when the account already has a password; Google-only accounts omit it to **set** a first password (this also enables email login). Returns 400 if the current password is missing or wrong, or if the new one equals the current one."
+          },
+          "response": []
+        },
+        {
+          "name": "Change Password Back",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"{{newPassword}}\",\n  \"newPassword\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "password"
+              ]
+            },
+            "description": "Restores `{{password}}` so the Login requests keep working on the next run."
+          },
+          "response": []
+        },
+        {
+          "name": "Change Password (Wrong Current)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Explains the wrong password\", () => pm.expect(pm.response.json().message).to.match(/incorrect/i));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"not-my-password\",\n  \"newPassword\": \"Another1!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "password"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Stateless: the server returns a confirmation only. The JWT stays valid until it expires, so clients must discard it."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Listings",
+      "description": "Waste listings. Creating, updating, deleting and `/my` require the **supplier** role; browsing and fetching by ID work for any authenticated role.\n\n`:id` accepts either the Mongo `_id` or the `listingCode` (e.g. `LST-A1B2C3`).",
+      "item": [
+        {
+          "name": "Create Listing (JSON)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);",
+                  "pm.collectionVariables.set(\"collectionDate\", d.toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.listing && json.listing._id); if (v !== undefined && v !== null) pm.collectionVariables.set(\"listingId\", v); }",
+                  "{ const v = (json.listing && json.listing.listingCode); if (v !== undefined && v !== null) pm.collectionVariables.set(\"listingCode\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"material\": \"pet\",\n  \"quantityKg\": 25,\n  \"location\": \"Yaba, Lagos\",\n  \"collectionDate\": \"{{collectionDate}}\",\n  \"description\": \"Sorted PET bottles, bagged and dry.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings"
+              ]
+            },
+            "description": "Required: `material` (`pet` | `cans` | `light-alu` | `cardboard`), `quantityKg` (≥ 0.1, `quantity` also accepted), `location`, `collectionDate` (any parseable date).\n\nOptional: `description` (≤ 1000 chars), `imageUrl` (used when no file is uploaded).\n\nThe server computes `deliveryMode`, `estimatedPoints`, and `estimatedPriceNaira`."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Listing (with Image Upload)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "material",
+                  "value": "cans",
+                  "type": "text"
+                },
+                {
+                  "key": "quantityKg",
+                  "value": "12",
+                  "type": "text"
+                },
+                {
+                  "key": "location",
+                  "value": "Ikeja, Lagos",
+                  "type": "text"
+                },
+                {
+                  "key": "collectionDate",
+                  "value": "{{collectionDate}}",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Crushed aluminium cans",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": [],
+                  "disabled": true,
+                  "description": "Enable this field and choose an image (max 5 MB, image/* only). Requires Cloudinary credentials in backend/.env."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings"
+              ]
+            },
+            "description": "Same fields as the JSON version, sent as `multipart/form-data`. The file field must be named `image`. It is uploaded to Cloudinary under `ecoloop/listings`.\n\nThe image field is disabled by default so the collection runs without a file or Cloudinary. Enable it to test uploads."
+          },
+          "response": []
+        },
+        {
+          "name": "Browse Listings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings"
+              ],
+              "query": [
+                {
+                  "key": "material",
+                  "value": "pet",
+                  "description": "pet | cans | light-alu | cardboard",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "Active",
+                  "description": "Active | Pending | Completed | Cancelled. Defaults to Active when `mine` is not true.",
+                  "disabled": true
+                },
+                {
+                  "key": "deliveryMode",
+                  "value": "pickup",
+                  "description": "pickup | dropoff",
+                  "disabled": true
+                },
+                {
+                  "key": "location",
+                  "value": "Lagos",
+                  "description": "Case-insensitive partial match",
+                  "disabled": true
+                },
+                {
+                  "key": "mine",
+                  "value": "true",
+                  "description": "`true` = only the caller's own listings (any status unless `status` is set)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Lists listings, newest first. Flagged listings are hidden from non-admins. Defaults to `status=Active`."
+          },
+          "response": []
+        },
+        {
+          "name": "Get My Listings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings/my",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings",
+                "my"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Active",
+                  "description": "Active | Pending | Completed | Cancelled",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Supplier only. Returns the supplier's listings plus `counts` per status (`All`, `Active`, `Pending`, `Completed`, `Cancelled`)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Listing by ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings/{{listingId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings",
+                "{{listingId}}"
+              ]
+            },
+            "description": "Populates supplier, assigned collector, and assigned recycler."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Listing by Code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings/{{listingCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings",
+                "{{listingCode}}"
+              ]
+            },
+            "description": "The same endpoint looked up by `listingCode` instead of `_id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Listing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantityKg\": 25,\n  \"description\": \"Sorted PET bottles, bagged and dry. Gate code 1234.\",\n  \"location\": \"Yaba, Lagos\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings/{{listingId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings",
+                "{{listingId}}"
+              ]
+            },
+            "description": "Owner only, and only while the listing is `Active`. Any of `material`, `quantityKg`, `description`, `location`, `collectionDate` can be updated, and estimates are recomputed. Send `status: \"Cancelled\"` to cancel (see the Alternate Flows folder)."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Listing Image",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": [],
+                  "disabled": true,
+                  "description": "Enable and choose an image to replace the current one."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings/{{listingId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings",
+                "{{listingId}}"
+              ]
+            },
+            "description": "Multipart PATCH that replaces the listing image. The old Cloudinary image is deleted. The field is disabled by default, so the request is a no-op until you enable it."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Collections (Lifecycle)",
+      "description": "Happy path: **Accepted → In Progress → Collected → Verified**.\n\nAccepting sets the listing to `Pending`. Verifying sets it to `Completed`, credits the supplier's `pointsBalance` and `totalRecycledKg`, and writes an `earned` reward transaction.",
+      "item": [
+        {
+          "name": "Accept Listing (Collector)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.collectionRequest && json.collectionRequest._id); if (v !== undefined && v !== null) pm.collectionVariables.set(\"collectionId\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listingId\": \"{{listingId}}\",\n  \"scheduledDate\": \"{{collectionDate}}\",\n  \"notes\": \"Will arrive with a van.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections"
+              ]
+            },
+            "description": "Collector only. `listingId` is required (Mongo `_id`). `scheduledDate` is optional and defaults to the listing's `collectionDate`. `notes` is optional (≤ 500 chars).\n\nReturns 409 if the listing is no longer `Active`."
+          },
+          "response": []
+        },
+        {
+          "name": "List Collections (Collector)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Accepted",
+                  "description": "Available | Accepted | In Progress | Collected | Verified | Cancelled",
+                  "disabled": true
+                },
+                {
+                  "key": "material",
+                  "value": "pet",
+                  "description": "pet | cans | light-alu | cardboard",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Role-scoped: suppliers see their own, collectors see theirs, recyclers see only `Verified`, admins see all."
+          },
+          "response": []
+        },
+        {
+          "name": "Mark In Progress",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"On the way.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/in-progress",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections",
+                "{{collectionId}}",
+                "in-progress"
+              ]
+            },
+            "description": "Assigned collector only. Allowed from `Accepted`."
+          },
+          "response": []
+        },
+        {
+          "name": "Mark Collected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recordedQuantityKg\": 25,\n  \"notes\": \"Weighed on site.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/collect",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections",
+                "{{collectionId}}",
+                "collect"
+              ]
+            },
+            "description": "Assigned collector only. Allowed from `Accepted` or `In Progress`. `recordedQuantityKg` (≥ 0.1) is required. `collectedWeightKg` or `quantityKg` are accepted as aliases."
+          },
+          "response": []
+        },
+        {
+          "name": "List Collections (Supplier)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Collected",
+                  "description": "Available | Accepted | In Progress | Collected | Verified | Cancelled",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Collection (Supplier)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "pm.test(\"Points were awarded\", () => pm.expect(pm.response.json().collectionRequest.pointsAwarded).to.be.above(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"verifiedWeightKg\": 24.5,\n  \"notes\": \"Confirmed on handover.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections",
+                "{{collectionId}}",
+                "verify"
+              ]
+            },
+            "description": "Listing supplier or admin only. Allowed from `Collected`. `verifiedWeightKg` is optional and defaults to the recorded quantity. Points = verified kg × the material's points per kg."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Rewards",
+      "description": "Suppliers and collectors. The minimum redemption is 10 points, and 1 point = ₦350.\n\nOnly suppliers earn points today (on verified collections); collectors can open the page but their balance stays 0 until an earning rule exists for them.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{supplierToken}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "Get Rewards",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/rewards",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "rewards"
+              ]
+            },
+            "description": "Returns `pointsBalance`, `minRedeemPoints`, `pointsToNairaRate`, `eligibleForWithdrawal`, the reward `catalog`, and the transaction history."
+          },
+          "response": []
+        },
+        {
+          "name": "Redeem Catalog Reward",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rewardId\": \"cash-3500\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/rewards/redeem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "rewards",
+                "redeem"
+              ]
+            },
+            "description": "Redeem by catalogue ID: `cash-3500` (10 pts), `cash-7000` (20 pts), `eco-bin` (50 pts). Returns 400 if the balance is too low."
+          },
+          "response": []
+        },
+        {
+          "name": "Redeem Points",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"points\": 20\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/rewards/redeem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "rewards",
+                "redeem"
+              ]
+            },
+            "description": "Redeem an arbitrary integer number of points (≥ 10)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Rewards (Collector)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "pm.test(\"Balance is a number\", () => pm.expect(pm.response.json().pointsBalance).to.be.a(\"number\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/rewards",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "rewards"
+              ]
+            },
+            "description": "Collectors share the rewards page. Recyclers and admins get 403."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Recycler",
+      "description": "Verified material batches and recycler interests.",
+      "item": [
+        {
+          "name": "Get Verified Batches",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recyclerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recycler/batches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recycler",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "material",
+                  "value": "pet",
+                  "description": "pet | cans | light-alu | cardboard",
+                  "disabled": true
+                },
+                {
+                  "key": "location",
+                  "value": "Lagos",
+                  "description": "Case-insensitive partial match on listing location",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Recycler or admin. Returns `Verified` collection requests, newest first."
+          },
+          "response": []
+        },
+        {
+          "name": "Express Interest",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.interest && json.interest._id); if (v !== undefined && v !== null) pm.collectionVariables.set(\"interestId\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recyclerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"collectionRequestId\": \"{{collectionId}}\",\n  \"message\": \"We can pick this up on Friday.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recycler/interests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recycler",
+                "interests"
+              ]
+            },
+            "description": "Recycler only. Provide `collectionRequestId` **or** `listingId`. The batch must be `Verified`. Returns 409 if the recycler already has a non-withdrawn interest in it."
+          },
+          "response": []
+        },
+        {
+          "name": "List My Interests",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recyclerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recycler/interests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recycler",
+                "interests"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Interested",
+                  "description": "Interested | Contacted | Fulfilled | Withdrawn",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Recyclers see their own. Admins see all."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Interest Message",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recyclerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Updated: we can pick this up on Thursday instead.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recycler/interests/{{interestId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recycler",
+                "interests",
+                "{{interestId}}"
+              ]
+            },
+            "description": "Owner or admin. Recyclers may update `message` and may only set `status` to `Withdrawn`. Admins may set any status."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Dashboards",
+      "description": "Role-specific summaries. Each route accepts only its own role.",
+      "item": [
+        {
+          "name": "Supplier Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dashboard/supplier",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "dashboard",
+                "supplier"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Collector Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dashboard/collector",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "dashboard",
+                "collector"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Recycler Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recyclerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dashboard/recycler",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "dashboard",
+                "recycler"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "7. Admin",
+      "description": "Admin role only. Run **1. Auth → Login Admin** first. It needs `adminEmail` / `adminPassword` for an account whose role was set to `admin` in MongoDB.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{adminToken}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "Platform Overview",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/overview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "overview"
+              ]
+            },
+            "description": "Counts users, listings, and collections, plus completion rate, verified kg, points awarded, reward totals, and recycler interest count."
+          },
+          "response": []
+        },
+        {
+          "name": "List Users",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "role",
+                  "value": "collector",
+                  "description": "supplier | collector | recycler | admin",
+                  "disabled": true
+                },
+                {
+                  "key": "isActive",
+                  "value": "true",
+                  "description": "true | false",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "ada",
+                  "description": "Case-insensitive match on fullName or email",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Deactivate User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/users/{{collectorId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                "{{collectorId}}",
+                "status"
+              ]
+            },
+            "description": "`isActive` (boolean) is required. An admin cannot deactivate their own account. Deactivated users get 403 on login and on every protected route."
+          },
+          "response": []
+        },
+        {
+          "name": "Reactivate User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/users/{{collectorId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                "{{collectorId}}",
+                "status"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "List Listings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/listings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "listings"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Completed",
+                  "description": "Active | Pending | Completed | Cancelled",
+                  "disabled": true
+                },
+                {
+                  "key": "material",
+                  "value": "pet",
+                  "description": "pet | cans | light-alu | cardboard",
+                  "disabled": true
+                },
+                {
+                  "key": "isFlagged",
+                  "value": "true",
+                  "description": "true | false",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "All listings, including flagged ones."
+          },
+          "response": []
+        },
+        {
+          "name": "Flag Listing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isFlagged\": true,\n  \"reason\": \"Photo does not match the described material.\",\n  \"deactivate\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/listings/{{listingId}}/flag",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "listings",
+                "{{listingId}}",
+                "flag"
+              ]
+            },
+            "description": "`isFlagged` (boolean, default true), `reason` (≤ 300 chars), `deactivate` (default false; when true, an `Active` listing becomes `Cancelled`, and a `Completed` one returns 400). Flagged listings are hidden from non-admin browsing and cannot be accepted. `:id` must be a Mongo `_id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Unflag Listing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isFlagged\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/listings/{{listingId}}/flag",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "listings",
+                "{{listingId}}",
+                "flag"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "List Collections",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/collections",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "collections"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Verified",
+                  "description": "Available | Accepted | In Progress | Collected | Verified | Cancelled",
+                  "disabled": true
+                },
+                {
+                  "key": "material",
+                  "value": "pet",
+                  "description": "pet | cans | light-alu | cardboard",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "List Reward Transactions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/rewards",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "rewards"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "earned",
+                  "description": "earned | bonus | redeemed",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "List All Recycler Interests",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recycler/interests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recycler",
+                "interests"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Interested",
+                  "description": "Interested | Contacted | Fulfilled | Withdrawn",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Update Interest Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Contacted\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recycler/interests/{{interestId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recycler",
+                "interests",
+                "{{interestId}}"
+              ]
+            },
+            "description": "Admins may set `Interested`, `Contacted`, `Fulfilled`, or `Withdrawn`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "8. Notifications",
+      "description": "In-app notifications for the signed-in user, newest first. They are created by the lifecycle above: suppliers hear about accept / in-progress / collected / points earned / recycler interest / flags; collectors about verification and cancellation; recyclers when an admin changes their interest status.\n\nUsers with `notificationsEnabled: false` receive none.",
+      "item": [
+        {
+          "name": "List Notifications (Supplier)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Returns notifications and an unread count\", () => { pm.expect(body.notifications).to.be.an(\"array\"); pm.expect(body.unreadCount).to.be.a(\"number\"); });",
+                  "pm.test(\"Lifecycle created notifications\", () => pm.expect(body.notifications.length).to.be.above(0));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.notifications[0] && json.notifications[0]._id); if (v !== undefined && v !== null) pm.collectionVariables.set(\"notificationId\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "unread",
+                  "value": "true",
+                  "description": "true = only unread",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "1–100, default 30",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Returns `{ unreadCount, count, notifications }`. Each notification has `type`, `title`, `message`, `readAt` (null when unread), and the related `listing` (`listingCode`, `materialLabel`) and `collectionRequest` ids."
+          },
+          "response": []
+        },
+        {
+          "name": "List Unread Notifications",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "pm.test(\"Only unread items\", () => pm.response.json().notifications.forEach((n) => pm.expect(n.readAt).to.eql(null)));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications?unread=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "unread",
+                  "value": "true",
+                  "description": "true = only unread",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Mark Notification Read",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "pm.test(\"readAt is set\", () => pm.expect(pm.response.json().notification.readAt).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/{{notificationId}}/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "{{notificationId}}",
+                "read"
+              ]
+            },
+            "description": "Owner only (404 for anyone else's id). Returns the notification and the new `unreadCount`. Marking an already-read item is a no-op."
+          },
+          "response": []
+        },
+        {
+          "name": "Mark All Notifications Read",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "pm.test(\"Nothing left unread\", () => pm.expect(pm.response.json().unreadCount).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/read-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "read-all"
+              ]
+            },
+            "description": "Returns `{ unreadCount: 0, updated }`."
+          },
+          "response": []
+        },
+        {
+          "name": "List Notifications (Collector)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "pm.test(\"Collector was told about verification\", () => pm.expect(pm.response.json().notifications.map((n) => n.type)).to.include(\"collection_verified\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "List Notifications (Recycler)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recyclerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ]
+            },
+            "description": "Contains `interest_updated` after an admin runs **7. Admin → Update Interest Status**."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "9. Alternate Flows",
+      "description": "Cancellation and deletion paths. They run against a second listing, so the main lifecycle data stays intact.",
+      "item": [
+        {
+          "name": "Create Second Listing",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);",
+                  "pm.collectionVariables.set(\"collectionDate\", d.toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.listing && json.listing._id); if (v !== undefined && v !== null) pm.collectionVariables.set(\"listing2Id\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"material\": \"cardboard\",\n  \"quantityKg\": 8,\n  \"location\": \"Surulere, Lagos\",\n  \"collectionDate\": \"{{collectionDate}}\",\n  \"description\": \"Flattened cartons (dropoff, under 20 kg).\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Accept Second Listing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.collectionRequest && json.collectionRequest._id); if (v !== undefined && v !== null) pm.collectionVariables.set(\"collection2Id\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listingId\": \"{{listing2Id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel Collection",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "pm.test(\"Listing reopened as Active\", () => pm.expect(pm.response.json().listing.status).to.eql(\"Active\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{collectorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Vehicle broke down.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections/{{collection2Id}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections",
+                "{{collection2Id}}",
+                "cancel"
+              ]
+            },
+            "description": "Assigned collector, listing supplier, or admin. Allowed from `Accepted` or `In Progress`. The listing returns to `Active`."
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel Listing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Cancelled\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings/{{listing2Id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings",
+                "{{listing2Id}}"
+              ]
+            },
+            "description": "The owner cancels an `Active` listing."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Listing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{supplierToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/listings/{{listing2Id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "listings",
+                "{{listing2Id}}"
+              ]
+            },
+            "description": "Owner only. `Pending` and `Completed` listings cannot be deleted. Any Cloudinary image is removed too."
+          },
+          "response": []
+        },
+        {
+          "name": "Withdraw Interest",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recyclerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Withdrawn\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recycler/interests/{{interestId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recycler",
+                "interests",
+                "{{interestId}}"
+              ]
+            },
+            "description": "Recyclers can only set their own interests to `Withdrawn`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "10. Manual: Password Reset & Google OAuth",
+      "description": "These need input from outside Postman (an emailed reset token, a Google ID token, or a browser). **Exclude this folder from automated runs**, or expect the reset and Google token requests to fail.",
+      "item": [
+        {
+          "name": "Forgot Password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{resetEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/forgot-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Always returns the same generic success message, whether or not the email exists (to prevent account enumeration). For a real account, the server emails `<CLIENT_URL>/reset-password?token=<raw token>` (valid for a limited time). Requires the `SMTP_*` variables; returns 500 if sending fails.\n\n`resetEmail` defaults to an address that does not exist, so no email is sent. Set it to a real account to receive a link."
+          },
+          "response": []
+        },
+        {
+          "name": "Reset Password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"NewPassw0rd!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "reset-password"
+              ]
+            },
+            "description": "Copy the `token` query parameter from the reset email into the `resetToken` variable. `password` must be at least 6 characters. Returns 400 if the token is invalid or expired. Also enables password login for Google-only accounts."
+          },
+          "response": []
+        },
+        {
+          "name": "Start Google OAuth (redirect)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const location = pm.response.headers.get(\"Location\") || \"\";",
+                  "pm.test(\"Redirects to Google sign-in\", () => {",
+                  "  pm.response.to.have.status(302);",
+                  "  pm.expect(location).to.include(\"accounts.google.com\");",
+                  "});",
+                  "pm.test(\"redirect_uri is an absolute URL (Google rejects anything else)\", () => {",
+                  "  const match = location.match(/[?&]redirect_uri=([^&]+)/);",
+                  "  pm.expect(match, \"redirect_uri parameter\").to.not.be.null;",
+                  "  const redirectUri = decodeURIComponent(match[1]);",
+                  "  console.log(\"GOOGLE_REDIRECT_URI =\", redirectUri);",
+                  "  pm.expect(redirectUri).to.match(/^https?:\\/\\/[^/]+\\/.+/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          },
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/oauth/google",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "oauth",
+                "google"
+              ]
+            },
+            "description": "Browser flow entry point. Responds 302 to Google's consent screen with a signed `state`. Open this URL in a browser to sign in. Requires `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` (500 if unconfigured).\n\n**`GOOGLE_REDIRECT_URI`** must be an absolute URL that is listed under *Authorized redirect URIs* in Google Cloud Console, otherwise Google shows *Error 400: invalid_request*. Two setups work:\n- **API callback (recommended):** `<API origin>/api/v1/auth/oauth/google/callback`, e.g. `https://ecoloop-s7zv.onrender.com/api/v1/auth/oauth/google/callback`.\n- **Frontend callback:** `<frontend origin>/auth/callback`, e.g. `http://localhost:5173/auth/callback`. The frontend forwards Google's `code` to the API callback.\n\nIn both setups the API finally redirects to `<first CLIENT_URL>/auth/callback#token=<jwt>`."
+          },
+          "response": []
+        },
+        {
+          "name": "Google OAuth Callback (browser only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Redirects back to the frontend with an error\", () => {",
+                  "  pm.response.to.have.status(302);",
+                  "  const location = pm.response.headers.get(\"Location\") || \"\";",
+                  "  console.log(\"Callback redirect =\", location);",
+                  "  pm.expect(location).to.match(/\\/auth(\\/callback#token=|\\?error=)/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          },
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/oauth/google/callback",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "oauth",
+                "google",
+                "callback"
+              ],
+              "query": [
+                {
+                  "key": "code",
+                  "value": "",
+                  "description": "Authorization code from Google",
+                  "disabled": true
+                },
+                {
+                  "key": "state",
+                  "value": "",
+                  "description": "State token issued by Start Google OAuth",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Google calls this URL; you don't call it directly. On success it redirects to `<CLIENT_URL>/auth/callback#token=<jwt>`. On failure it redirects to `<CLIENT_URL>/auth?error=<message>`. Sent without a code, as here, it demonstrates the error redirect."
+          },
+          "response": []
+        },
+        {
+          "name": "Google Sign-In (ID token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"success flag is true\", () => pm.expect(pm.response.json().success).to.eql(true));",
+                  "const json = pm.response.json();",
+                  "{ const v = (json.token); if (v !== undefined && v !== null) pm.collectionVariables.set(\"googleUserToken\", v); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idToken\": \"{{googleIdToken}}\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/oauth/google",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "oauth",
+                "google"
+              ]
+            },
+            "description": "For clients using Google Identity Services: send the Google ID token as `idToken` (or `credential`). Creates the user on first sign-in (role `null`) or links Google to an existing account with the same verified email. Returns `{ token, user }` like login."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string",
+      "description": "Server origin (no trailing slash). The environment file overrides this."
+    },
+    {
+      "key": "password",
+      "value": "Passw0rd!",
+      "type": "string",
+      "description": "Password used for every test user registered by this collection"
+    },
+    {
+      "key": "newPassword",
+      "value": "N3wPassw0rd!",
+      "type": "string",
+      "description": "Temporary password used by Change Password (restored right after)"
+    },
+    {
+      "key": "supplierEmail",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically by Register Supplier"
+    },
+    {
+      "key": "collectorEmail",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically by Register Collector"
+    },
+    {
+      "key": "recyclerEmail",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically by Register Recycler"
+    },
+    {
+      "key": "newUserEmail",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically by Register Without Role"
+    },
+    {
+      "key": "supplierToken",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically"
+    },
+    {
+      "key": "collectorToken",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically"
+    },
+    {
+      "key": "recyclerToken",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically"
+    },
+    {
+      "key": "newUserToken",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically"
+    },
+    {
+      "key": "adminToken",
+      "value": "",
+      "type": "string",
+      "description": "Set by Login Admin"
+    },
+    {
+      "key": "supplierId",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically"
+    },
+    {
+      "key": "collectorId",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically"
+    },
+    {
+      "key": "recyclerId",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically"
+    },
+    {
+      "key": "listingId",
+      "value": "",
+      "type": "string",
+      "description": "Set by Create Listing (JSON)"
+    },
+    {
+      "key": "listingCode",
+      "value": "",
+      "type": "string",
+      "description": "Set by Create Listing (JSON)"
+    },
+    {
+      "key": "listing2Id",
+      "value": "",
+      "type": "string",
+      "description": "Set by Create Second Listing"
+    },
+    {
+      "key": "collectionId",
+      "value": "",
+      "type": "string",
+      "description": "Set by Accept Listing"
+    },
+    {
+      "key": "collection2Id",
+      "value": "",
+      "type": "string",
+      "description": "Set by Accept Second Listing"
+    },
+    {
+      "key": "interestId",
+      "value": "",
+      "type": "string",
+      "description": "Set by Express Interest"
+    },
+    {
+      "key": "notificationId",
+      "value": "",
+      "type": "string",
+      "description": "Set by List Notifications (Supplier)"
+    },
+    {
+      "key": "collectionDate",
+      "value": "",
+      "type": "string",
+      "description": "Set automatically to a near-future date"
+    },
+    {
+      "key": "resetEmail",
+      "value": "nobody@ecoloop.test",
+      "type": "string",
+      "description": "Email for Forgot Password (the default does not exist, so no email is sent)"
+    },
+    {
+      "key": "resetToken",
+      "value": "",
+      "type": "string",
+      "description": "Paste the token from the reset email"
+    },
+    {
+      "key": "googleIdToken",
+      "value": "",
+      "type": "string",
+      "description": "Paste a Google ID token (from Google Identity Services)"
+    },
+    {
+      "key": "googleUserToken",
+      "value": "",
+      "type": "string",
+      "description": "Set by Google Sign-In (ID token)"
+    }
+  ]
+}
