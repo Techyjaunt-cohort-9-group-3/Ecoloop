@@ -8,6 +8,20 @@ import { RewardTransaction } from "../models/RewardTransaction.js";
 import { User } from "../models/User.js";
 import { WasteListing } from "../models/WasteListing.js";
 import { AppError } from "../utils/AppError.js";
+import { notify } from "../utils/notify.js";
+
+/** Short human label for a listing in notification text, e.g. "LST-1A2B3C (PET Plastic Bottles)". */
+async function describeListing(listingId) {
+  try {
+    const listing = await WasteListing.findById(listingId).select(
+      "listingCode materialLabel",
+    );
+    if (listing) return `${listing.listingCode} (${listing.materialLabel})`;
+  } catch {
+    // Fall through: notification text must never fail the request.
+  }
+  return "your listing";
+}
 
 function buildRoleFilter(user) {
   if (user.role === "supplier") {
@@ -74,6 +88,14 @@ export async function acceptListing(req, res) {
       scheduledDate: customDate || listing.collectionDate,
       acceptedAt: new Date(),
       notes: notes || "",
+    });
+
+    await notify(listing.supplier, {
+      type: "listing_accepted",
+      title: "Your listing was accepted",
+      message: `${req.user.fullName} accepted ${listing.listingCode} (${listing.materialLabel}) for collection.`,
+      listing: listing._id,
+      collectionRequest: collectionRequest._id,
     });
 
     res.status(201).json({
@@ -165,6 +187,14 @@ export async function markInProgress(req, res) {
   }
   await request.save();
 
+  await notify(request.supplier, {
+    type: "collection_in_progress",
+    title: "Pickup started",
+    message: `${req.user.fullName} is on the way to collect ${await describeListing(request.listing)}.`,
+    listing: request.listing,
+    collectionRequest: request._id,
+  });
+
   res.json({
     success: true,
     collectionRequest: request,
@@ -211,6 +241,14 @@ export async function markCollected(req, res) {
     request.notes = req.body.notes;
   }
   await request.save();
+
+  await notify(request.supplier, {
+    type: "collection_collected",
+    title: "Please verify the collected weight",
+    message: `${req.user.fullName} recorded ${recordedQuantityKg} kg for ${await describeListing(request.listing)}. Verify it to receive your points.`,
+    listing: request.listing,
+    collectionRequest: request._id,
+  });
 
   res.json({
     success: true,
@@ -288,6 +326,24 @@ export async function verifyCollection(req, res) {
     description: `Verified ${verifiedWeightKg} kg of ${listing.materialLabel} (${listing.listingCode})`,
   });
 
+  const listingLabel = `${listing.listingCode} (${listing.materialLabel})`;
+  await Promise.all([
+    notify(request.collector, {
+      type: "collection_verified",
+      title: "Collection verified",
+      message: `${verifiedWeightKg} kg was verified for ${listingLabel}.`,
+      listing: listing._id,
+      collectionRequest: request._id,
+    }),
+    notify(request.supplier, {
+      type: "points_earned",
+      title: `You earned ${estimatedPoints} points`,
+      message: `${verifiedWeightKg} kg of ${listingLabel} was verified.`,
+      listing: listing._id,
+      collectionRequest: request._id,
+    }),
+  ]);
+
   res.json({
     success: true,
     collectionRequest: request,
@@ -335,6 +391,25 @@ export async function cancelCollection(req, res) {
     { $set: { status: "Active", assignedCollector: null } },
     { new: true },
   );
+
+  // Tell the other party (both, when an admin cancels).
+  const cancelledBy = isAssignedCollector
+    ? "The collector"
+    : isSupplierOwner
+      ? "The supplier"
+      : "An administrator";
+  const recipients = [request.supplier, request.collector].filter(
+    (id) => !id.equals(req.user._id),
+  );
+  await notify(recipients, {
+    type: "collection_cancelled",
+    title: "Collection cancelled",
+    message: `${cancelledBy} cancelled the collection of ${
+      listing ? `${listing.listingCode} (${listing.materialLabel})` : "a listing"
+    }. The listing is open again.`,
+    listing: request.listing,
+    collectionRequest: request._id,
+  });
 
   res.json({
     success: true,

@@ -11,6 +11,7 @@ import { User } from "../models/User.js";
 import { WasteListing } from "../models/WasteListing.js";
 import { AppError } from "../utils/AppError.js";
 import { sanitizeUser } from "../utils/jwt.js";
+import { notify } from "../utils/notify.js";
 
 function mapCounts(rows, keyField = "_id") {
   const result = {};
@@ -241,6 +242,7 @@ export async function moderateListing(req, res) {
     throw new AppError("Waste listing not found.", 404);
   }
 
+  const wasFlagged = listing.isFlagged;
   listing.isFlagged = isFlagged;
   listing.flagReason = isFlagged ? String(reason).trim() : "";
   listing.flaggedBy = isFlagged ? req.user._id : null;
@@ -256,6 +258,17 @@ export async function moderateListing(req, res) {
   }
 
   await listing.save();
+
+  if (isFlagged && !wasFlagged) {
+    await notify(listing.supplier, {
+      type: "listing_flagged",
+      title: "Your listing was flagged",
+      message: `${listing.listingCode} (${listing.materialLabel}) was flagged by an administrator${
+        listing.flagReason ? `: ${listing.flagReason}` : "."
+      }${listing.status === "Cancelled" ? " It has been deactivated." : ""}`,
+      listing: listing._id,
+    });
+  }
 
   res.json({
     success: true,

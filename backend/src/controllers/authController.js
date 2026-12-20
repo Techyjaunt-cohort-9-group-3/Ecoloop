@@ -415,6 +415,51 @@ export async function updateProfile(req, res) {
 }
 
 /**
+ * PATCH /api/v1/auth/password
+ * Change the signed-in user's password. Accounts that already have a password
+ * must confirm it; Google-only accounts can set a first password this way.
+ */
+export async function changePassword(req, res) {
+  const { currentPassword, newPassword } = req.body;
+
+  if (!newPassword || typeof newPassword !== "string" || newPassword.length < 6) {
+    throw new AppError("New password must be at least 6 characters.", 400);
+  }
+
+  const user = await User.findById(req.user._id).select("+password");
+  if (!user) {
+    throw new AppError("User not found.", 404);
+  }
+
+  if (user.password) {
+    if (!currentPassword || typeof currentPassword !== "string") {
+      throw new AppError("Current password is required.", 400);
+    }
+    if (!(await user.comparePassword(currentPassword))) {
+      throw new AppError("Current password is incorrect.", 400);
+    }
+    if (await user.comparePassword(newPassword)) {
+      throw new AppError(
+        "New password must be different from the current password.",
+        400,
+      );
+    }
+  }
+
+  user.password = newPassword;
+  if (!user.authProviders.includes("local")) {
+    user.authProviders.push("local");
+  }
+  await user.save();
+
+  res.json({
+    success: true,
+    message: "Password updated successfully.",
+    user: sanitizeUser(user),
+  });
+}
+
+/**
  * POST /api/v1/auth/logout
  */
 export async function logout(_req, res) {

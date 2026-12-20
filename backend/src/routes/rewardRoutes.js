@@ -4,7 +4,9 @@ import { protect, requireRole } from "../middleware/auth.js";
 
 const router = Router();
 
-router.use(protect, requireRole("supplier"));
+// Suppliers earn points when collections are verified. Collectors can view
+// their balance and redeem too; no rule awards them points yet.
+router.use(protect, requireRole("supplier", "collector"));
 
 router.get("/", getRewards);
 router.post("/redeem", redeemReward);

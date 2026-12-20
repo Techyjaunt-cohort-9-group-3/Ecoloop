@@ -8,6 +8,7 @@ import authRoutes from "./routes/authRoutes.js";
 import collectionRoutes from "./routes/collectionRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
 import listingRoutes from "./routes/listingRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
 import recyclerRoutes from "./routes/recyclerRoutes.js";
 import rewardRoutes from "./routes/rewardRoutes.js";
 
@@ -74,6 +75,7 @@ export function createApp() {
   app.use("/api/v1/dashboard", dashboardRoutes);
   app.use("/api/v1/rewards", rewardRoutes);
   app.use("/api/v1/recycler", recyclerRoutes);
+  app.use("/api/v1/notifications", notificationRoutes);
   app.use("/api/v1/admin", adminRoutes);
 
   app.use(notFoundHandler);

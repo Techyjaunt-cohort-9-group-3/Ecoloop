@@ -6,6 +6,19 @@ import {
 } from "../models/RecyclerInterest.js";
 import { WasteListing } from "../models/WasteListing.js";
 import { AppError } from "../utils/AppError.js";
+import { notify } from "../utils/notify.js";
+
+async function listingLabel(listingId) {
+  try {
+    const listing = await WasteListing.findById(listingId).select(
+      "listingCode materialLabel",
+    );
+    if (listing) return `${listing.listingCode} (${listing.materialLabel})`;
+  } catch {
+    // Notification text must never fail the request.
+  }
+  return "a verified batch";
+}
 
 /**
  * GET /api/v1/recycler/batches
@@ -99,6 +112,14 @@ export async function expressInterest(req, res) {
     message: message || "",
   });
 
+  await notify(batch.supplier, {
+    type: "interest_received",
+    title: "A recycler is interested in your material",
+    message: `${req.user.fullName} expressed interest in ${await listingLabel(batch.listing)}.`,
+    listing: batch.listing,
+    collectionRequest: batch._id,
+  });
+
   res.status(201).json({
     success: true,
     interest,
@@ -156,6 +177,7 @@ export async function updateInterest(req, res) {
   }
 
   const { status, message } = req.body;
+  const previousStatus = interest.status;
 
   if (status !== undefined) {
     if (!RECYCLER_INTEREST_STATUSES.includes(status)) {
@@ -175,6 +197,17 @@ export async function updateInterest(req, res) {
   }
 
   await interest.save();
+
+  // An admin moved the recycler's interest along (e.g. Contacted, Fulfilled).
+  if (isAdmin && !isOwner && interest.status !== previousStatus) {
+    await notify(interest.recycler, {
+      type: "interest_updated",
+      title: `Interest marked ${interest.status}`,
+      message: `Your interest in ${await listingLabel(interest.listing)} is now ${interest.status}.`,
+      listing: interest.listing,
+      collectionRequest: interest.collectionRequest,
+    });
+  }
 
   res.json({
     success: true,

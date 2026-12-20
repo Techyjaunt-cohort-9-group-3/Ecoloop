@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  changePassword,
   forgotPassword,
   getMe,
   googleOAuthCallback,
@@ -27,5 +28,6 @@ router.post("/logout", protect, logout);
 router.get("/me", protect, getMe);
 router.patch("/role", protect, selectRole);
 router.patch("/profile", protect, updateProfile);
+router.patch("/password", protect, changePassword);
 
 export default router;
