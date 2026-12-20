@@ -663,9 +663,8 @@
 }
 
 .auth-social-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  display: flex;
+  justify-content: center;
 }
 
 .auth-social-btn {
@@ -681,6 +680,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
   gap: 8px;
   transition:
     border-color 0.2s ease,

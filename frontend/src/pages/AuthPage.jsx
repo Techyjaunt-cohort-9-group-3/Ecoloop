@@ -4,7 +4,7 @@ import EcoLoopDiagram from "../components/EcoLoopDiagram";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE_URL, apiRequest } from "../services/api";
 import { getRoleDashboardPath } from "../utils/roleRoutes";
-import { logoIcon, googleIcon, appleIcon, facebookIcon } from "../assets/icons";
+import { logoIcon, googleIcon } from "../assets/icons";
 import "../styles/auth-landing.css";
 
 const AuthPage = () => {
@@ -78,7 +78,9 @@ const AuthPage = () => {
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
-      setErrorMsg("Enter your email address above, then select Forgot Password.");
+      setErrorMsg(
+        "Enter your email address above, then select Forgot Password.",
+      );
       return;
     }
 
@@ -123,10 +125,6 @@ const AuthPage = () => {
       setErrorMsg(err?.message || "Google sign-in is not available right now.");
       setSubmitting(false);
     }
-  };
-
-  const handleUnavailableFeature = (label) => {
-    setInfoMsg(`${label} is not available yet on the backend.`);
   };
 
   return (
@@ -315,26 +313,6 @@ const AuthPage = () => {
             >
               <img src={googleIcon} alt="" aria-hidden="true" />
               <span>Google</span>
-            </button>
-
-            <button
-              type="button"
-              className="auth-social-btn"
-              onClick={() => handleUnavailableFeature("Apple sign-in")}
-              disabled={submitting}
-            >
-              <img src={appleIcon} alt="" aria-hidden="true" />
-              <span>Apple</span>
-            </button>
-
-            <button
-              type="button"
-              className="auth-social-btn"
-              onClick={() => handleUnavailableFeature("Facebook sign-in")}
-              disabled={submitting}
-            >
-              <img src={facebookIcon} alt="" aria-hidden="true" />
-              <span>Facebook</span>
             </button>
           </div>
 
